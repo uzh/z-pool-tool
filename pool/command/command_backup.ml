@@ -84,9 +84,9 @@ Example: %s
     | _ -> Command_utils.failwith_missmatch help)
 ;;
 
-let clean =
+let cleanup =
   Command_utils.make_no_args
-    "db.backup.clean"
+    "db.backup.cleanup"
     "Remove all database dumps created by db.backup."
     (fun () ->
        let directory = Database_backup.directory () in

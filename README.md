@@ -108,7 +108,7 @@ Before updating production, dump the databases manually:
 run.exe db.backup                                    # root and all registered tenants
 run.exe db.backup econ-uzh                           # a single database (root or tenant label)
 run.exe db.backup --max-allowed-packet=16M econ-uzh  # max. INSERT length (default ~1MB)
-run.exe db.backup.clean                              # remove all dumps
+run.exe db.backup.cleanup                            # remove all dumps
 ```
 
 Dumps are gzipped and written to `DATABASE_BACKUP_DIR/<timestamp>_<version>/<label>_<timestamp>.sql.gz`
@@ -167,4 +167,4 @@ Update/upgrade all package versions for ocaml and yarn packages.
 1. Release with `make version-[patch|minor|major]`, or `make version V=X.Y.Z` for a specific version. This sets the version in `dune-project`, `package.json`, `pool.opam`, `pool.opam.locked` and `pool/version/version.ml`, turns the unreleased section into the version's section with today's date, commits and tags.
 1. Back up the production databases with `run.exe db.backup` (see [Database backups](#database-backups)), pushing the tag deploys to production.
 1. Push the commit and the tag: `git push && git push origin X.Y.Z`.
-1. Once the release is verified, remove the dumps with `run.exe db.backup.clean`.
+1. Once the release is verified, remove the dumps with `run.exe db.backup.cleanup`.
