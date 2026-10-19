@@ -1,4 +1,5 @@
 module Admin = Command_admin
+module Backup = Command_backup
 module Contact = Command_contact
 module DefaultData = Command_default_data
 module Mail = Command_mail

@@ -2,6 +2,7 @@
  (name command)
  (libraries
   cqrs_command
+  database_backup
   duplicate_contacts
   guard
   matcher

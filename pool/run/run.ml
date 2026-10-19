@@ -47,6 +47,8 @@ let commands =
   [ Migrate.root
   ; Migrate.tenants
   ; Migrate.tenant_migration_pending
+  ; Backup.create
+  ; Backup.clean
   ; Seed.root_data
   ; Seed.root_data_clean
   ; Seed.tenant_data

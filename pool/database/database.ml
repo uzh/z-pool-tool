@@ -21,6 +21,10 @@ let test_connection url =
     Lwt_result.return ())
 ;;
 
+let with_connection ({ url; _ } : Entity.t) fcn =
+  Caqti_lwt_unix.with_connection (url |> Url.value |> Uri.of_string) fcn
+;;
+
 module Pool = struct
   include Service.Pool
 
@@ -61,6 +65,12 @@ module Pool = struct
   ;;
 
   let is_root = is_root
+
+  let registered () =
+    let%lwt tenants = Repo.find_all (label_ctx root) in
+    let tenants = CCList.filter (label %> is_root %> not) tenants in
+    Lwt.return (create root (database_url ()) :: tenants)
+  ;;
 
   module Root = struct
     let label = root

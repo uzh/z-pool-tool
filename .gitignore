@@ -21,6 +21,9 @@ canary/
 _opam/
 .opam/
 
+# database dumps (db.backup)
+/backups/
+
 # local environment file
 .env*
 !.env.example

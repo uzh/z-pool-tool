@@ -267,6 +267,15 @@ val exclude_ids
 
 val clean_all : _ ctx -> unit Lwt.t
 
+(** [with_connection database fcn] runs [fcn] on a dedicated connection to
+    [database] and closes it afterwards. The connection is opened outside the
+    pools, so it also works for databases that are not loaded (e.g. disabled
+    tenants), and the credentials never leave this module. *)
+val with_connection
+  :  t
+  -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
+  -> ('a, Caqti_error.t) Lwt_result.t
+
 module Migration : sig
   exception Exception of string
   exception Dirty_migration
@@ -407,6 +416,11 @@ module Pool : sig
     -> (Caqti_lwt.connection, Caqti_error.t) Caqti_lwt_unix.Pool.t Lwt.t
 
   val all : ?allowed_status:Status.t list -> ?exclude:Label.t list -> unit -> Label.t list
+
+  (** The root database followed by every tenant database registered in it,
+      regardless of status. Requires the root pool to be set up. *)
+  val registered : unit -> t list Lwt.t
+
   val is_root : Label.t -> bool
 
   module Root : sig
