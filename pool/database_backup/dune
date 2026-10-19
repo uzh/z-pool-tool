@@ -5,6 +5,8 @@
   caqti-lwt
   containers
   database
+  decompress.de
+  decompress.gz
   lwt
   ptime
   ptime.clock.os

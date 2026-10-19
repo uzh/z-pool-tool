@@ -1,8 +1,9 @@
-(** Plain SQL dumps of the root database and every tenant database registered
-    in it, written over {!Database.with_connection}. Restore one with
-    [mariadb <database> < <label>.sql].
+(** Gzipped SQL dumps of the root database and every tenant database
+    registered in it, written over {!Database.with_connection}. Restore one
+    with [gunzip -c <file>.sql.gz | mariadb <database>].
 
-    Each run writes one [<label>.sql] per database into its own directory
+    Each run writes one gzipped [<label>_<UTC timestamp>.sql.gz] per database
+    into its own directory
     [<DATABASE_BACKUP_DIR>/<UTC timestamp>_<version>]. A run where a dump failed
     is renamed to [..._incomplete]. Meant to be run manually (see the
     [db.backup] command) before an update. *)
@@ -33,12 +34,13 @@ end
 (** Parses a size in bytes with an optional K, M or G suffix (e.g. [16M]) *)
 val parse_size : string -> int option
 
-(** Dumps a single database into [<directory>/<label>.sql] and returns the
-    file's path. All tables are read in one transaction (consistent snapshot).
+(** Dumps a single database into [<directory>/<label>_<time>.sql.gz] (default
+    [time]: now) and returns the file's path. All tables are read in one transaction (consistent snapshot).
     INSERT statements are split before they exceed [max_allowed_packet]; a
     larger row gets a statement of its own and is logged as a warning. *)
 val dump
   :  ?max_allowed_packet:int
+  -> ?time:Ptime.t
   -> directory:string
   -> Database.t
   -> (string, string) result Lwt.t

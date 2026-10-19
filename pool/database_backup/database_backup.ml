@@ -299,15 +299,59 @@ let parse_size size =
   |> CCOption.map (( * ) factor)
 ;;
 
-let dump ?(max_allowed_packet = Dump.default_max_allowed_packet) ~directory database =
+let open_private path = open_out_gen [ Open_wronly; Open_creat; Open_trunc ] 0o600 path
+
+(* Streams [source] through a gzip encoder into [target], so the memory usage
+   doesn't depend on the dump's size *)
+let gzip ~time ~source target =
+  let mtime = Ptime.to_float_s time |> Int64.of_float |> Int64.to_int32 in
+  CCIO.with_in source (fun input ->
+    let output = open_private target in
+    Fun.protect
+      ~finally:(fun () -> close_out output)
+      (fun () ->
+         let encoder =
+           Gz.Def.encoder
+             (`Channel input)
+             (`Channel output)
+             ~filename:
+               (Filename.basename source
+                |> CCString.chop_suffix ~suf:".partial"
+                |> CCOption.get_or ~default:"dump.sql")
+             ~mtime
+             Gz.Unix
+             ~q:(De.Queue.create 0x4000)
+             ~w:(De.Lz77.make_window ~bits:15)
+             ~level:6
+         in
+         let rec encode encoder =
+           match Gz.Def.encode encoder with
+           | `End (_ : Gz.Def.encoder) -> ()
+           (* only returned for manual sources and destinations *)
+           | `Await encoder | `Flush encoder -> encode encoder
+         in
+         encode encoder))
+;;
+
+let dump
+      ?(max_allowed_packet = Dump.default_max_allowed_packet)
+      ?(time = Ptime_clock.now ())
+      ~directory
+      database
+  =
   let label = Database.label database |> Database.Label.value in
-  let result_file =
-    Filename.concat directory (Format.asprintf "%s.sql" (sanitize label))
+  let sql_file =
+    Filename.concat
+      directory
+      (Format.asprintf "%s_%s.sql" (sanitize label) (Run.timestamp time))
   in
-  let partial_file = Format.asprintf "%s.partial" result_file in
+  let result_file = Format.asprintf "%s.gz" sql_file in
+  let partial_sql = Format.asprintf "%s.partial" sql_file in
+  let partial_gzip = Format.asprintf "%s.partial" result_file in
+  let cleanup () = CCList.iter remove_if_exists [ partial_sql; partial_gzip ] in
   Logs.info ~src (fun m -> m "Dumping database '%s' to %s" label result_file);
   let run () =
-    let out = open_out_gen [ Open_wronly; Open_creat; Open_trunc ] 0o600 partial_file in
+    let out = open_private partial_sql in
     let%lwt result =
       Lwt.finalize
         (fun () ->
@@ -318,14 +362,16 @@ let dump ?(max_allowed_packet = Dump.default_max_allowed_packet) ~directory data
     in
     match result with
     | Ok () ->
-      Sys.rename partial_file result_file;
+      gzip ~time ~source:partial_sql partial_gzip;
+      Sys.rename partial_gzip result_file;
+      cleanup ();
       Lwt.return_ok result_file
     | Error err ->
-      remove_if_exists partial_file;
+      cleanup ();
       Lwt.return_error (Caqti_error.show err)
   in
   Lwt.catch run (fun exn ->
-    remove_if_exists partial_file;
+    cleanup ();
     Lwt.return_error (Printexc.to_string exn))
 ;;
 
@@ -335,9 +381,8 @@ type outcome =
   }
 
 let create ?max_allowed_packet ?(directory = directory ()) ~version databases =
-  let run_directory =
-    Filename.concat directory (Run.name ~version (Ptime_clock.now ()))
-  in
+  let time = Ptime_clock.now () in
+  let run_directory = Filename.concat directory (Run.name ~version time) in
   mkdir_p directory;
   (* Fails if a run was started within the same second *)
   Sys.mkdir run_directory 0o700;
@@ -345,7 +390,7 @@ let create ?max_allowed_packet ?(directory = directory ()) ~version databases =
     Lwt_list.filter_map_s
       (fun database ->
          let label = Database.label database |> Database.Label.value in
-         match%lwt dump ?max_allowed_packet ~directory:run_directory database with
+         match%lwt dump ?max_allowed_packet ~time ~directory:run_directory database with
          | Ok (_ : string) -> Lwt.return_none
          | Error err ->
            Logs.err ~src (fun m -> m "Dump of database '%s' failed: %s" label err);
@@ -362,7 +407,8 @@ let create ?max_allowed_packet ?(directory = directory ()) ~version databases =
 ;;
 
 let is_dump_file name =
-  CCString.suffix ~suf:".sql" name || CCString.suffix ~suf:".sql.partial" name
+  [ ".sql"; ".sql.gz"; ".partial" ]
+  |> CCList.exists (fun suf -> CCString.suffix ~suf name)
 ;;
 
 let remove_run directory =
