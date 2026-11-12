@@ -238,6 +238,15 @@ val find_opt
 
 val populate : _ ctx -> string -> string list -> 'a Caqti_type.t -> 'a list -> unit Lwt.t
 
+(** [with_transaction connection f] runs [f] in a transaction on
+    [connection]: commits on [Ok], rolls back on [Error] and on exceptions
+    (re-raised). Use it instead of the driver's [start] / [commit] /
+    [rollback]: caqti-driver-mariadb's [rollback] leaves autocommit off. *)
+val with_transaction
+  :  Caqti_lwt.connection
+  -> (unit -> ('a, Caqti_error.t) Lwt_result.t)
+  -> ('a, Caqti_error.t) Lwt_result.t
+
 val transaction
   :  _ ctx
   -> ?setup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list

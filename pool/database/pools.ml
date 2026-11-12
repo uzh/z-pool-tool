@@ -390,6 +390,43 @@ module Make (Config : Pools_sig.ConfigSig) = struct
     {sql|select @@in_transaction|sql} |> Caqti_type.unit ->! Caqti_type.bool
   ;;
 
+  let restore_autocommit_request =
+    let open Caqti_request.Infix in
+    {sql|SET autocommit = 1|sql} |> Caqti_type.(unit ->. unit)
+  ;;
+
+  (* caqti-driver-mariadb (3.1) turns autocommit off in [start] and back on in
+     [commit], but not in [rollback]: without restoring it, the connection
+     goes back to the pool and runs its next statements in a transaction that
+     is never committed (invisible writes, held table locks). Never use the
+     driver's [rollback] or caqti's [with_transaction] without this. *)
+  let rollback (module Connection : Caqti_lwt.CONNECTION) =
+    let%lwt rolled_back = Connection.rollback () in
+    let%lwt restored = Connection.exec restore_autocommit_request () in
+    Lwt.return
+      (match rolled_back with
+       | Error _ as error -> error
+       | Ok () -> restored)
+  ;;
+
+  let with_transaction ((module Connection : Caqti_lwt.CONNECTION) as connection) fn =
+    let open Lwt_result.Syntax in
+    let fail_after_rollback error =
+      let%lwt (_ : (unit, Caqti_error.t) result) = rollback connection in
+      Lwt_result.fail error
+    in
+    let* () = Connection.start () in
+    match%lwt fn () with
+    | Ok result ->
+      (match%lwt Connection.commit () with
+       | Ok () -> Lwt_result.return result
+       | Error error -> fail_after_rollback error)
+    | Error error -> fail_after_rollback error
+    | exception exn ->
+      let%lwt (_ : (unit, Caqti_error.t) result) = rollback connection in
+      Lwt.reraise exn
+  ;;
+
   let exec_each fns connection =
     let open Utils.Lwt_result.Infix in
     List.fold_left
@@ -411,7 +448,7 @@ module Make (Config : Pools_sig.ConfigSig) = struct
     in
     Connection.find in_transaction_sql ()
     >>= fun in_transaction ->
-    if in_transaction then fn' () else Connection.with_transaction fn'
+    if in_transaction then fn' () else with_transaction connection fn'
   ;;
 
   let transaction_iter db_ctx ?setup ?cleanup fs =
@@ -464,7 +501,7 @@ module Make (Config : Pools_sig.ConfigSig) = struct
                 let%lwt () =
                   Pool.raise_caqti_error ctx
                   @@
-                  let+ () = Connection.rollback () in
+                  let+ () = rollback connection in
                   Logs.debug (fun m -> m "Successfully rolled back transaction")
                 in
                 Lwt.reraise exn)
