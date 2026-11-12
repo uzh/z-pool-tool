@@ -105,66 +105,33 @@ module Repo : sig
   val t : t Caqti_type.t
 end
 
-(** Phantom type signaling the connection is not in a transaction *)
-(** Functions registered with {!after_commit} for one transaction. *)
-module After_commit : sig
-  type t
-end
+(** Database contexts are veins contexts ({!Veins.Ctx}): a label (a fresh
+    connection from the pool for every query), a held connection, or a
+    transaction on a held connection. Build them with {!label_ctx},
+    {!connection_ctx} and {!transaction_ctx}. *)
 
-type no_transaction = private [ `no_transaction ]
+(** Functions registered with {!after_commit} for one transaction. *)
+module After_commit = Veins.Ctx.After_commit
+
+(** Phantom type signaling the connection is not in a transaction *)
+type no_transaction = Veins.Ctx.no_transaction
 
 (** Phantom type signaling the connection is in a transaction *)
-type transaction = private [ `transaction ]
+type transaction = Veins.Ctx.transaction
 
-(** ['maybe_transaction ctx] is either a [Label _] where a fresh database
-    connection from the pool is used for each query, a [Connection _] where
-    the same database connection is used for all queries, or
-    [TransactionalConnection _] where a transaction is run the same database
-    connection for all queries. See the constructors {!label_ctx},
-    {!connection_ctx} and {!transaction_ctx}. *)
-type !_ ctx = private
-  | Label :
-      { label : Label.t
-      ; tags : Logs.Tag.set
-      }
-      -> no_transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-  | Connection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> no_transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-  | TransactionalConnection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      ; on_commit : After_commit.t
-      }
-      -> transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-(* NOTE(reynir): the type is exposed as private so that we can add
-   [[@@ocaml.unboxed]] annotation below in [type any_ctx]. If the type is
-   abstract the compiler cannot know that [type _ ctx] does not contain floats
-   (which would prevent unboxing due to flat float array hack). *)
+type 'a ctx = 'a Veins.Ctx.t
 
-type _ txn = private
+type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn (** Runtime witness. See {!txn_of_ctx}. *)
 
-type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+type any_ctx = Veins.Ctx.any = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+
+(** The veins pool instance pool runs on. Its helpers take
+    [Veins.Request.t] values, which declare the capabilities a statement
+    needs; the helpers below ({!exec}, {!find}, …) take plain Caqti requests
+    and declare none. *)
+module Db : Veins.Pools_sig.Sig
 
 (** Guardian's database layer: the same pools as this module. *)
 module Guard : Guardian_backend.Database.Sig with type 'a ctx = 'a ctx
@@ -232,23 +199,28 @@ val query
   :  _ ctx
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val collect
   :  _ ctx
   -> ('a, 'b, [< `Many | `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b list Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec : _ ctx -> ('a, unit, [< `Zero ]) Caqti_request.t -> 'a -> unit Lwt.t
 val find : _ ctx -> ('a, 'b, [< `One ]) Caqti_request.t -> 'a -> 'b Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val find_opt
   :  _ ctx
   -> ('a, 'b, [< `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b option Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val populate : _ ctx -> string -> string list -> 'a Caqti_type.t -> 'a list -> unit Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 (** [with_transaction connection f] runs [f] in a transaction on
     [connection]: commits on [Ok], rolls back on [Error] and on exceptions
@@ -265,6 +237,7 @@ val transaction
   -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val transaction_iter
   :  _ ctx
@@ -272,6 +245,7 @@ val transaction_iter
   -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> unit Lwt.t
+[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec_query
   :  ('a, unit, [< `Zero ]) Caqti_request.t
@@ -373,40 +347,26 @@ module Migration : sig
 end
 
 module Error : sig
-  (** The failure every database call raises, carrying the label it happened on and
-      the untouched caqti error.
+  (** The failure every database call raises (veins' {!Veins.Error.Failed}),
+      carrying the label and role it happened on and the untouched caqti error.
+      Match on {!cause} — mapping [`Unique_violation] onto an "already exists"
+      message, for instance — instead of on rendered error strings. *)
 
-      The old path — [Pools.raise_caqti_error] — raised [Caqti_error.Exn], so code
-      that needed to tell "already exists" from anything else had to match on
-      rendered error strings, and the label was lost. {!cause} exposes caqti's own
-      classification instead.
-
-      Deliberately pure — no Lwt, no pool access — so both {!Pools_new} and
-      {!Database_new} can depend on it. *)
-
-  type failure =
-    { label : Entity.Label.t
+  type failure = Veins.Error.failure =
+    { label : Veins.Label.t
+    ; role : Veins.Role.t option
     ; error : Caqti_error.t
     }
 
-  (** Raised by everything that talks to the database. Match on {!cause} — mapping
-      [`Unique_violation] onto an "already exists" message, for instance — instead
-      of on rendered error strings. *)
   exception Failed of failure
 
-  val create : Entity.Label.t -> Caqti_error.t -> failure
+  val create : Label.t -> Caqti_error.t -> failure
 
   (** caqti's classification of a statement the server rejected. [None] for the
-      errors that carry no cause: connecting, encoding, decoding.
-
-      Note that caqti-driver-mariadb 2.3.x reports deadlocks and lock wait timeouts
-      as [`Unspecified__don't_match]; telling those apart would mean reading the
-      errno out of the rendered message, which is not worth it until we see one. *)
+      errors that carry no cause: connecting, encoding, decoding. *)
   val cause : Caqti_error.t -> Caqti_error.cause option
 
-  (** {!cause} for an exception, covering both {!Failed} and [Caqti_error.Exn] —
-      the latter is what the legacy [Pools] entry points raise, so one handler works
-      while both are in use. *)
+  (** {!cause} for an exception, covering both {!Failed} and [Caqti_error.Exn]. *)
   val cause_of_exn : exn -> Caqti_error.cause option
 end
 
