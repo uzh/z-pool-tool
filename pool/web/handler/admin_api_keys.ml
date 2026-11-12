@@ -14,7 +14,7 @@ let find_authorizable_target db_ctx api_key =
   let open Utils.Lwt_result.Infix in
   api_key.Api_key.id
   |> Guard.Uuid.target_of Api_key.Id.value
-  |> Guard.Persistence.Target.find ~ctx:(Database.to_ctx db_ctx)
+  |> Guard.Persistence.Target.find ~ctx:db_ctx
   >|- CCFun.const (Pool_message.Error.NotFound Field.Target)
 ;;
 

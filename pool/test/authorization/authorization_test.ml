@@ -4,12 +4,13 @@ let update_language_as db_ctx actor =
     "john@gmail.com" |> Contact_test.contact_info |> Contact_test.create_contact true
   in
   let* tenant = Pool_tenant.find_by_db_ctx db_ctx in
-  let ctx = Database.to_ctx db_ctx in
   let effects = Cqrs_command.Contact_command.Update.effects (Contact.id subject) in
-  let* (_ : Guard.Target.t) = Pool_tenant.Guard.Target.to_authorizable ~ctx tenant in
-  let* (_ : Guard.Target.t) = Contact.Guard.Target.to_authorizable ~ctx subject in
-  let* (_ : Guard.Actor.t) = Pool_tenant.Guard.Actor.to_authorizable ~ctx tenant in
-  let* (_ : Guard.Actor.t) = Contact.Guard.Actor.to_authorizable ~ctx subject in
+  let* (_ : Guard.Target.t) =
+    Pool_tenant.Guard.Target.to_authorizable ~ctx:db_ctx tenant
+  in
+  let* (_ : Guard.Target.t) = Contact.Guard.Target.to_authorizable ~ctx:db_ctx subject in
+  let* (_ : Guard.Actor.t) = Pool_tenant.Guard.Actor.to_authorizable ~ctx:db_ctx tenant in
+  let* (_ : Guard.Actor.t) = Contact.Guard.Actor.to_authorizable ~ctx:db_ctx subject in
   let* () = Guard.Persistence.validate db_ctx effects actor in
   Lwt.return_ok ()
 ;;
@@ -20,10 +21,9 @@ let recruiter_can_update_contact_language =
   let open Utils.Lwt_result.Infix in
   Test_utils.Data.connection
   @@ fun db_ctx ->
-  let ctx = Database.to_ctx db_ctx in
   let%lwt actor =
     let open Guard.Persistence in
-    ActorRole.find_actors_by_role ~ctx (`Recruiter, None)
+    ActorRole.find_actors_by_role ~ctx:db_ctx (`Recruiter, None)
     ||> (function
      | [] -> failwith "No actors with role `Recruiter found."
      | hd :: _ -> hd)
@@ -53,7 +53,6 @@ let guest_cannot_update_language _ () =
 let operator_works _ () =
   Test_utils.Data.connection
   @@ fun db_ctx ->
-  let ctx = Database.to_ctx db_ctx in
   let%lwt actual =
     let open Utils.Lwt_result.Infix in
     let open Guard in
@@ -61,17 +60,17 @@ let operator_works _ () =
     let target =
       "chris@gmail.com" |> Contact_test.contact_info |> Contact_test.create_contact true
     in
-    let* _ = Contact.Guard.Actor.to_authorizable ~ctx target in
+    let* _ = Contact.Guard.Actor.to_authorizable ~ctx:db_ctx target in
     let subject =
       "john@gmail.com" |> Contact_test.contact_info |> Contact_test.create_contact true
     in
-    let* actor = Contact.Guard.Actor.to_authorizable ~ctx subject in
+    let* actor = Contact.Guard.Actor.to_authorizable ~ctx:db_ctx subject in
     let%lwt () =
       ActorRole.create actor.Actor.uuid `Operator
-      |> Persistence.ActorRole.upsert ~ctx
+      |> Persistence.ActorRole.upsert ~ctx:db_ctx
       ||> CCFun.tap (fun () -> Persistence.Cache.clear ())
     in
-    let* actor = Contact.Guard.Actor.to_authorizable ~ctx subject in
+    let* actor = Contact.Guard.Actor.to_authorizable ~ctx:db_ctx subject in
     let* () =
       let open Guard in
       RolePermission.create `Operator Permission.Manage `Contact
@@ -94,7 +93,6 @@ let find_actor_after_failed_lookup _ () =
   Test_utils.Data.connection
   @@ fun db_ctx ->
   let open Utils.Lwt_result.Infix in
-  let ctx = Database.to_ctx db_ctx in
   let contact =
     "lookup.before.create@gmail.com"
     |> Contact_test.contact_info
@@ -109,7 +107,7 @@ let find_actor_after_failed_lookup _ () =
       (CCResult.is_error before)
   in
   let%lwt created =
-    Contact.Guard.Actor.to_authorizable ~ctx contact ||> CCResult.get_exn
+    Contact.Guard.Actor.to_authorizable ~ctx:db_ctx contact ||> CCResult.get_exn
   in
   let%lwt after = Guard.Persistence.Actor.find db_ctx actor_uuid in
   let uuid =

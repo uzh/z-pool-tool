@@ -56,8 +56,7 @@ let can_manage_duplicate_contacts ({ Pool_context.user; _ } as context) =
 let target_model_for_actor_role pool ({ Guard.ActorRole.target_uuid; _ } as role) =
   let find_target_model =
     CCOption.map_or ~default:Lwt.return_none (fun uuid ->
-      Guard.Persistence.Target.find_model ~ctx:(Database.to_ctx pool) uuid
-      ||> CCResult.to_opt)
+      Guard.Persistence.Target.find_model ~ctx:pool uuid ||> CCResult.to_opt)
   in
   let%lwt target_model = find_target_model target_uuid in
   Lwt.return (role, target_model)

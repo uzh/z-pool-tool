@@ -5,7 +5,7 @@ module Dynparam = Database.Dynparam
 let tags_of_db_ctx = Database.Logger.Tags.of_db_ctx
 
 include
-  Guardian_backend.MariaDb.Make (Role.Actor) (Role.Role) (Role.Target) (Database.Guard)
+  Guardian_mariadb.Make (Role.Actor) (Role.Role) (Role.Target) (Database.Guard)
 
 let related_target_models = function
   | `Assignment -> [ `Experiment; `Session; `Assignment; `Location ]
@@ -171,7 +171,7 @@ module ActorPermission = struct
   ;;
 
   let find_by query pool = Query.collect_and_count pool (Some query) ~select expanded
-  let insert pool = insert ~ctx:(Database.to_ctx pool)
+  let insert pool = insert ~ctx:pool
 end
 
 module RolePermission = struct
@@ -231,7 +231,7 @@ module RolePermission = struct
     Query.collect_and_count pool query ~where ~dyn ~select Entity.RolePermission.t
   ;;
 
-  let insert pool = insert ~ctx:(Database.to_ctx pool)
+  let insert pool = insert ~ctx:pool
 
   let delete_all_request =
     let open Caqti_request.Infix in
@@ -406,7 +406,7 @@ module Actor = struct
         m ~tags "Found in cache: Actor %s" (id |> Core.Uuid.Actor.to_string));
       Lwt.return_ok actor
     | None ->
-      let%lwt result = find ~ctx:(Database.Label.to_ctx (fst key)) id in
+      let%lwt result = find ~ctx:db_ctx id in
       let () =
         match result with
         | Ok actor ->
@@ -419,9 +419,7 @@ module Actor = struct
 
   let can_assign_roles database_label actor =
     let open Utils.Lwt_result.Infix in
-    ActorRole.permissions_of_actor
-      ~ctx:(Database.to_ctx database_label)
-      actor.Core.Actor.uuid
+    ActorRole.permissions_of_actor ~ctx:database_label actor.Core.Actor.uuid
     ||> CCList.filter_map
           (fun { Core.PermissionOnTarget.permission; model; target_uuid } ->
              let open Core in
@@ -512,12 +510,16 @@ module ActorRole = struct
     |> CCCache.(with_cache ~cb Cache.lru_find_by_actor find_by_actor')
   ;;
 
-  let permissions_of_actor database_label =
-    permissions_of_actor ~ctx:(Database.to_ctx database_label)
-  ;;
+  let permissions_of_actor database_label = permissions_of_actor ~ctx:database_label
 end
 
-let validate ?(any_id = false) db_ctx validation_set ({ Core.Actor.uuid; _ } as actor) =
+let validate
+      (type txn)
+      ?(any_id = false)
+      (db_ctx : txn Database.ctx)
+      validation_set
+      ({ Core.Actor.uuid; _ } as actor)
+  =
   let cb ~in_cache _ _ =
     if in_cache
     then
@@ -529,16 +531,16 @@ let validate ?(any_id = false) db_ctx validation_set ({ Core.Actor.uuid; _ } as 
           ([%show: Core.ValidationSet.t] validation_set))
     else Cache.log_cache_size Cache.lru_validation "lru_validation"
   in
-  let validate' (label, set, any_id, actor) =
-    validate
-      ~ctx:(Database.Label.to_ctx label)
-      ~any_id
-      Pool_message.Error.authorization
-      set
-      actor
+  let validate' (_, set, any_id, actor) =
+    validate ~ctx:db_ctx ~any_id Pool_message.Error.authorization set actor
   in
-  (Database.label_of_ctx db_ctx, validation_set, any_id, actor)
-  |> CCCache.(with_cache ~cb Cache.lru_validation validate')
+  let key = Database.label_of_ctx db_ctx, validation_set, any_id, actor in
+  match Database.txn_of_ctx db_ctx with
+  | Database.Yes ->
+    (* Inside a transaction the result may depend on uncommitted rows: never
+       serve it from, or store it in, the shared cache. *)
+    validate' key
+  | Database.No -> CCCache.(with_cache ~cb Cache.lru_validation validate') key
 ;;
 
 module Role = struct

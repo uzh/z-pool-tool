@@ -131,14 +131,13 @@ Example: admin.root.create example@mail.com securePassword Max Muster
 let grant_role =
   let grant_if_admin pool email role =
     let open Utils.Lwt_result.Infix in
-    let ctx = Database.to_ctx pool in
     let%lwt admin =
       email
       |> Pool_user.EmailAddress.of_string
       |> Admin.find_by_email pool
       ||> get_or_failwith
     in
-    let%lwt () = grant_role ctx admin role in
+    let%lwt () = grant_role pool admin role in
     Lwt.return_some ()
   in
   let help =

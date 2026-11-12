@@ -8,8 +8,12 @@ module MariaConfigPool = struct
   let expected_databases = 5
 end
 
-module Guard = Pools_guardian.Make (MariaConfigPool)
-include Pools.Make (MariaConfigPool)
+module Instance = Pools.Make (MariaConfigPool)
+include Instance
+
+(* Guardian runs on this very instance: same pools, and the caller's
+   connection or transaction whenever one is passed. *)
+module Guard = Pools_guardian.Make (Instance)
 
 let exec_query request input (module Connection : Caqti_lwt.CONNECTION) =
   Connection.exec request input
@@ -125,12 +129,10 @@ let clean_all db_ctx =
   exec_clean_req (clean_root_reqs, root)
 ;;
 
-type any_ctx = Any : 'maybe_txn Entity.ctx -> any_ctx [@@ocaml.unboxed]
-
 let resolve_ctx (type maybe_txn) ?(db_ctx : maybe_txn Entity.ctx option) label =
   match db_ctx with
-  | None -> Any (label_ctx label)
+  | None -> Entity.Any (label_ctx label)
   | Some db_ctx ->
     assert (String.equal (Entity.label_of_ctx db_ctx) label);
-    Any db_ctx
+    Entity.Any db_ctx
 ;;
