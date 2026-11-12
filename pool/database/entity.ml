@@ -121,6 +121,23 @@ let pool_size () =
   (Sihl.Configuration.read schema).pool_size |> CCOption.value ~default:10
 ;;
 
+(* Functions to run once a transaction has committed, see [after_commit]. *)
+module After_commit = struct
+  type t = (unit -> unit) list ref
+
+  let create () : t = ref []
+  let add (t : t) f = t := f :: !t
+
+  (* In registration order. A failing hook is reported to [on_error] and doesn't
+     stop the others: the transaction has already committed. *)
+  let run ~on_error (t : t) =
+    CCList.rev !t
+    |> CCList.iter (fun hook ->
+      try hook () with
+      | exn -> on_error exn)
+  ;;
+end
+
 type no_transaction = [ `no_transaction ]
 type transaction = [ `transaction ]
 
@@ -142,8 +159,11 @@ type !_ ctx =
       ; label : Label.t
       ; tags : Logs.Tag.set
       ; mutex : Lwt_mutex.t
+      ; on_commit : After_commit.t
       }
       -> transaction ctx
+
+type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
 
 type _ txn =
   | Yes : transaction txn
@@ -161,4 +181,16 @@ let txn_of_ctx (type maybe_transaction) : maybe_transaction ctx -> maybe_transac
   | Label _ -> No
   | Connection _ -> No
   | TransactionalConnection _ -> Yes
+;;
+
+let is_transaction (type maybe_transaction) (ctx : maybe_transaction ctx) =
+  match txn_of_ctx ctx with
+  | Yes -> true
+  | No -> false
+;;
+
+let after_commit (type maybe_transaction) (ctx : maybe_transaction ctx) f =
+  match ctx with
+  | TransactionalConnection { on_commit; _ } -> After_commit.add on_commit f
+  | Label _ | Connection _ -> f ()
 ;;

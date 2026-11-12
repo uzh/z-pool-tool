@@ -28,22 +28,7 @@ module Pool = struct
     find_all ?allowed_status ?exclude %> CCList.map Entity.label
   ;;
 
-  let add_guard_pool { Entity.label; url; _ } =
-    Guard.add_pool (Entity.Label.value label) (Entity.Url.value url)
-  ;;
-
-  let add ?required (model : Entity.t) =
-    let status = add ?required model in
-    let () = add_guard_pool model in
-    status
-  ;;
-
-  let drop label =
-    let () = drop label in
-    let%lwt () = Guard.drop_pool (Entity.Label.value label) in
-    Lwt.return_unit
-  ;;
-
+  let drop label = drop label |> Lwt.return
   let connect = connect %> Lwt.return
 
   let create_tested label url =
@@ -118,13 +103,8 @@ module Pool = struct
       let db_ctx = label_ctx root in
       Repo.find db_ctx database_label
       >|> function
-      | Ok database ->
-        let () = Pool.reset ~required:false database in
-        let%lwt () = Guard.drop_pool (Entity.Label.value database_label) in
-        add_guard_pool database |> Lwt.return
-      | Error _ ->
-        let%lwt () = drop database_label in
-        Guard.drop_pool (Entity.Label.value database_label)
+      | Ok database -> Pool.reset ~required:false database |> Lwt.return
+      | Error _ -> drop database_label
     ;;
 
     let update_status label status =
@@ -146,14 +126,7 @@ module Pool = struct
   end
 
   let initialize ?(clear = false) () =
-    let%lwt () =
-      if clear
-      then (
-        let labels = find_all ~exclude:[] () |> CCList.map Entity.label in
-        let () = Pool.clear () in
-        Lwt_list.iter_s (Entity.Label.value %> Guard.drop_pool) labels)
-      else Lwt.return_unit
-    in
+    let%lwt () = if clear then Pool.clear () |> Lwt.return else Lwt.return_unit in
     let () = Root.add () in
     let%lwt (_ : Label.t list) = Tenant.setup () in
     Lwt.return_unit

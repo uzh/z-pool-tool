@@ -1,5 +1,3 @@
-module Guard : Guardian_backend.Pools.Sig
-
 module Caqti_encoders : sig
   module Data : sig
     type _ t =
@@ -108,6 +106,11 @@ module Repo : sig
 end
 
 (** Phantom type signaling the connection is not in a transaction *)
+(** Functions registered with {!after_commit} for one transaction. *)
+module After_commit : sig
+  type t
+end
+
 type no_transaction = private [ `no_transaction ]
 
 (** Phantom type signaling the connection is in a transaction *)
@@ -145,6 +148,7 @@ type !_ ctx = private
       ; label : Label.t
       ; tags : Logs.Tag.set
       ; mutex : Lwt_mutex.t
+      ; on_commit : After_commit.t
       }
       -> transaction ctx
   [@ocaml.alert
@@ -161,6 +165,14 @@ type _ txn = private
   | No : no_transaction txn (** Runtime witness. See {!txn_of_ctx}. *)
 
 type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+
+(** Guardian's database layer: the same pools as this module. *)
+module Guard : Guardian_backend.Database.Sig with type 'a ctx = 'a ctx
+
+(** [after_commit db_ctx f] runs [f] right away unless [db_ctx] is a
+    transaction; then [f] runs once it has committed, and is dropped on
+    rollback. *)
+val after_commit : _ ctx -> (unit -> unit) -> unit
 
 val label_of_ctx : _ ctx -> Label.t
 val to_ctx : _ ctx -> (string * string) list

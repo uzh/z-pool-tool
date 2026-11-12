@@ -333,7 +333,7 @@ module Make (Config : Pools_sig.ConfigSig) = struct
         let%lwt pool = fetch ?retries label in
         Caqti_lwt_unix.Pool.use fcn pool |> raise_caqti_error_labelled label
       | Connection { connection; label; mutex; tags = _ }
-      | TransactionalConnection { connection; label; mutex; tags = _ } ->
+      | TransactionalConnection { connection; label; mutex; tags = _; on_commit = _ } ->
         Lwt_mutex.with_lock mutex @@ fun () -> fcn connection |> raise_on_error label
     ;;
 
@@ -488,7 +488,10 @@ module Make (Config : Pools_sig.ConfigSig) = struct
            let open Lwt_result.Syntax in
            let (module Connection : Caqti_lwt.CONNECTION) = connection in
            let mutex = Lwt_mutex.create () in
-           let ctx = Entity.TransactionalConnection { connection; label; mutex; tags } in
+           let on_commit = Entity.After_commit.create () in
+           let ctx =
+             Entity.TransactionalConnection { connection; label; mutex; tags; on_commit }
+           in
            Pool.raise_caqti_error ctx
            @@
            let* () = Connection.start () in
@@ -496,6 +499,11 @@ module Make (Config : Pools_sig.ConfigSig) = struct
              (fun () ->
                 let%lwt result = fcn ctx in
                 let* () = Connection.commit () in
+                let () =
+                  Entity.After_commit.run on_commit ~on_error:(fun exn ->
+                    Logs.err ~src (fun m ->
+                      m ~tags "After-commit hook failed: %s" (Printexc.to_string exn)))
+                in
                 Lwt.return_ok result)
              (fun exn ->
                 let%lwt () =
