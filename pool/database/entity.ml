@@ -121,76 +121,23 @@ let pool_size () =
   (Sihl.Configuration.read schema).pool_size |> CCOption.value ~default:10
 ;;
 
-(* Functions to run once a transaction has committed, see [after_commit]. *)
-module After_commit = struct
-  type t = (unit -> unit) list ref
+(* Database contexts are veins contexts (see Veins.Ctx); pool's labels are
+   converted at the boundary. *)
+module After_commit = Veins.Ctx.After_commit
 
-  let create () : t = ref []
-  let add (t : t) f = t := f :: !t
+type no_transaction = Veins.Ctx.no_transaction
+type transaction = Veins.Ctx.transaction
+type 'a ctx = 'a Veins.Ctx.t
+type any_ctx = Veins.Ctx.any = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
 
-  (* In registration order. A failing hook is reported to [on_error] and doesn't
-     stop the others: the transaction has already committed. *)
-  let run ~on_error (t : t) =
-    CCList.rev !t
-    |> CCList.iter (fun hook ->
-      try hook () with
-      | exn -> on_error exn)
-  ;;
-end
-
-type no_transaction = [ `no_transaction ]
-type transaction = [ `transaction ]
-
-type !_ ctx =
-  | Label :
-      { label : Label.t
-      ; tags : Logs.Tag.set
-      }
-      -> no_transaction ctx
-  | Connection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> no_transaction ctx
-  | TransactionalConnection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      ; on_commit : After_commit.t
-      }
-      -> transaction ctx
-
-type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
-
-type _ txn =
+type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn
 
-let label_of_ctx (type maybe_transaction) : maybe_transaction ctx -> Label.t = function
-  | Label { label; _ } | Connection { label; _ } | TransactionalConnection { label; _ } ->
-    label
-;;
-
+let to_veins_label label = Label.value label |> Veins.Label.create
+let of_veins_label label = Veins.Label.value label |> Label.of_string
+let label_of_ctx ctx = Veins.Ctx.label ctx |> of_veins_label
 let to_ctx db_ctx = Label.to_ctx (label_of_ctx db_ctx)
-
-let txn_of_ctx (type maybe_transaction) : maybe_transaction ctx -> maybe_transaction txn
-  = function
-  | Label _ -> No
-  | Connection _ -> No
-  | TransactionalConnection _ -> Yes
-;;
-
-let is_transaction (type maybe_transaction) (ctx : maybe_transaction ctx) =
-  match txn_of_ctx ctx with
-  | Yes -> true
-  | No -> false
-;;
-
-let after_commit (type maybe_transaction) (ctx : maybe_transaction ctx) f =
-  match ctx with
-  | TransactionalConnection { on_commit; _ } -> After_commit.add on_commit f
-  | Label _ | Connection _ -> f ()
-;;
+let txn_of_ctx = Veins.Ctx.txn
+let is_transaction = Veins.Ctx.is_transaction
+let after_commit = Veins.Ctx.after_commit

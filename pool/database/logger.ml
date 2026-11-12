@@ -10,10 +10,7 @@ module Tags = struct
   let create database = Logs.Tag.empty |> add database
   let extend label = CCOption.map_or ~default:(create label) (add label)
 
-  let of_db_ctx (type maybe_txn) : maybe_txn ctx -> Logs.Tag.set = function
-    | Label { tags; _ } | Connection { tags; _ } | TransactionalConnection { tags; _ } ->
-      tags
-  ;;
+  let of_db_ctx = Veins.Ctx.tags
 
   let merge ctx tags =
     Logs.Tag.fold
