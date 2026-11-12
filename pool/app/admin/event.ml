@@ -43,19 +43,18 @@ let map_or ~tags ~default fcn =
 
 let handle_event ~tags pool : event -> unit Lwt.t =
   let open Utils.Lwt_result.Infix in
-  let ctx = Database.to_ctx pool in
   let admin_authorizable ?(roles = []) admin =
     let open Guard in
     let open Common.Utils in
     let%lwt (authorizable : Actor.t) =
-      Entity_guard.Actor.to_authorizable ~ctx admin
+      Entity_guard.Actor.to_authorizable ~ctx:pool admin
       >|- with_log_error ~src ~tags
       ||> get_or_failwith
     in
     Lwt_list.iter_s
       (fun (role, target_uuid) ->
          ActorRole.create ?target_uuid authorizable.Actor.uuid role
-         |> Persistence.ActorRole.upsert ~ctx)
+         |> Persistence.ActorRole.upsert ~ctx:pool)
       roles
   in
   function
@@ -78,7 +77,7 @@ let handle_event ~tags pool : event -> unit Lwt.t =
     let%lwt () = Repo.insert pool admin in
     let () = Guard.Persistence.clear_cache () in
     let%lwt (_ : Guard.Target.t) =
-      Entity_guard.Target.to_authorizable ~ctx admin
+      Entity_guard.Target.to_authorizable ~ctx:pool admin
       >|- with_log_error ~src ~tags
       ||> get_or_failwith
     in
@@ -95,7 +94,7 @@ let handle_event ~tags pool : event -> unit Lwt.t =
   | PromotedContact contact_id ->
     let target =
       Guard.Persistence.Target.find
-        ~ctx
+        ~ctx:pool
         (Guard.Uuid.target_of Pool_user.Id.value contact_id)
     in
     let default = Lwt.return_unit in
@@ -103,7 +102,7 @@ let handle_event ~tags pool : event -> unit Lwt.t =
     >|- Pool_message.Error.nothandled
     >|> map_or ~tags ~default (fun { Guard.Target.uuid; _ } ->
       let%lwt () = Repo.promote_contact pool contact_id in
-      let%lwt () = Guard.Persistence.Target.promote ~ctx uuid `Admin in
+      let%lwt () = Guard.Persistence.Target.promote ~ctx:pool uuid `Admin in
       let%lwt () =
         Repo.find pool (Id.of_user contact_id)
         >|> map_or ~tags ~default admin_authorizable

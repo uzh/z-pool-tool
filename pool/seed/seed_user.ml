@@ -60,7 +60,6 @@ let admins db_ctx =
     ; "Winnie", "Pooh", "experimenter@econ.uzh.ch", [ `Recruiter, None ]
     ]
   in
-  let ctx = Database.to_ctx db_ctx in
   let tags = Database.Logger.Tags.of_db_ctx db_ctx in
   let password =
     Sys.getenv_opt "POOL_ADMIN_DEFAULT_PASSWORD" |> CCOption.value ~default:"Password1!"
@@ -89,7 +88,7 @@ let admins db_ctx =
            Admin.find db_ctx id |> Lwt.map CCResult.get_exn
          in
          let%lwt (_ : Guard.Target.t) =
-           admin |> Admin.Guard.Target.to_authorizable ~ctx ||> get_or_failwith
+           admin |> Admin.Guard.Target.to_authorizable ~ctx:db_ctx ||> get_or_failwith
          in
          let%lwt () =
            let open Guard in
@@ -99,7 +98,7 @@ let admins db_ctx =
                ?target_uuid
                (Uuid.Actor.of_string_exn Admin.(id admin |> Id.value))
                role
-             |> Persistence.ActorRole.upsert ~ctx)
+             |> Persistence.ActorRole.upsert ~ctx:db_ctx)
            ||> tap (fun _ -> Persistence.Cache.clear ())
          in
          Lwt.return_unit

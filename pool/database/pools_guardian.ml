@@ -1,45 +1,24 @@
-open CCFun.Infix
+(* Guardian runs on pool's own database layer: same connection pools, and the
+   caller's held connection or open transaction. Guardian derives the rest of
+   its database functions from these. *)
+module Make (Db : Pools_sig.Sig) = Guardian_backend.Database.Make (struct
+    type 'a ctx = 'a Entity.ctx
+    type default = Entity.no_transaction
 
-module Make (Config : Pools_sig.ConfigSig) : Guardian_backend.Pools.Sig = struct
-  include Pools.Make (Config)
+    (* Pool always passes the context explicitly. *)
+    let default_ctx () =
+      raise Pool_message.(Error.Exn (Error.Undefined Field.DatabaseLabel))
+    ;;
 
-  let label_of_ctx ctx =
-    CCOption.bind ctx (CCList.assoc_opt ~eq:CCString.equal "pool")
-    |> CCOption.get_exn_or "Invalid ctx"
-    |> Entity.Label.of_string
-  ;;
+    let label db_ctx = Entity.(label_of_ctx db_ctx |> Label.value)
+    let is_transaction = Entity.is_transaction
+    let after_commit = Entity.after_commit
 
-  let db_ctx_of_ctx ctx = label_ctx (label_of_ctx ctx)
+    (* Pool only runs on single-URL databases (every capability) until it
+       moves to veins; the declared capabilities aren't checked here. *)
+    let query ~needs:(_ : Veins.Capability.t list) = Db.query
 
-  let initialize ?additional_pools =
-    let additional_pools =
-      CCOption.map (CCList.map (CCFun.uncurry Entity.create)) additional_pools
-    in
-    Pool.initialize ?additional_pools
-  ;;
-
-  let connect =
-    let open CCFun.Infix in
-    Pool.connect %> CCResult.map_err Pool_message.Error.show
-  ;;
-
-  let disconnect ?error = Pool.disconnect ?error %> Lwt.return
-
-  let add_pool ?required name database_url =
-    Entity.create name database_url |> Pool.add ?required
-  ;;
-
-  let drop_pool = Pool.drop %> Lwt.return
-  let fetch_pool ?ctx ?retries () = Pool.fetch ?retries (label_of_ctx ctx)
-  let find ?ctx = find (db_ctx_of_ctx ctx)
-  let find_opt ?ctx = find_opt (db_ctx_of_ctx ctx)
-  let collect ?ctx = collect (db_ctx_of_ctx ctx)
-  let exec ?ctx = exec (db_ctx_of_ctx ctx)
-  let populate ?ctx = populate (db_ctx_of_ctx ctx)
-
-  let transaction ?ctx ?setup ?cleanup f =
-    transaction (db_ctx_of_ctx ctx) ?setup ?cleanup f
-  ;;
-
-  let transaction_iter ?ctx fs = transaction_iter (db_ctx_of_ctx ctx) fs
-end
+    let transaction_iter ~needs:(_ : Veins.Capability.t list) db_ctx fns =
+      Db.transaction_iter db_ctx fns
+    ;;
+  end)

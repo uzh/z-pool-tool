@@ -11,7 +11,6 @@ type event =
 [@@deriving eq, show, variants]
 
 let handle_event ?user_uuid pool : event -> unit Lwt.t =
-  let ctx = Database.to_ctx pool in
   let create_changelog before after =
     let open Version_history in
     insert pool ?user_uuid ~entity_uuid:before.id ~before ~after ()
@@ -21,7 +20,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
     let%lwt (_ : (unit, Pool_message.Error.t) result) =
       Repo.insert pool tag >|- Pool_common.Utils.with_log_error
     in
-    Entity_guard.Target.to_authorizable ~ctx tag
+    Entity_guard.Target.to_authorizable ~ctx:pool tag
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | Updated (before, after) ->

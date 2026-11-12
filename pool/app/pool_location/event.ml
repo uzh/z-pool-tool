@@ -18,7 +18,6 @@ type event =
 
 let handle_event ?user_uuid pool : event -> unit Lwt.t =
   let open Utils.Lwt_result.Infix in
-  let ctx = Database.to_ctx pool in
   let create_changelog before after =
     let open Version_history in
     insert pool ?user_uuid ~entity_uuid:before.id ~before ~after ()
@@ -26,7 +25,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
   function
   | Created location ->
     let%lwt () = Repo.insert pool location in
-    Entity_guard.Target.to_authorizable ~ctx location
+    Entity_guard.Target.to_authorizable ~ctx:pool location
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | FileUploaded file ->
@@ -37,7 +36,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
       create label language asset_id location_id)
       |> Repo.RepoFileMapping.insert pool
     in
-    Entity_guard.FileTarget.to_authorizable_of_write ~ctx:(Database.to_ctx pool) file
+    Entity_guard.FileTarget.to_authorizable_of_write ~ctx:pool file
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | Updated (location, m) ->

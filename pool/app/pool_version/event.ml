@@ -12,9 +12,7 @@ let handle_event =
   | Created m ->
     let%lwt () = Repo.insert m in
     let%lwt () =
-      Entity_guard.Target.to_authorizable
-        ~ctx:(Database.Label.to_ctx Database.Pool.Root.label)
-        m
+      Entity_guard.Target.to_authorizable ~ctx:Database.(label_ctx Pool.Root.label) m
       ||> Pool_common.Utils.get_or_failwith
       ||> fun (_ : Guard.Target.t) -> ()
     in

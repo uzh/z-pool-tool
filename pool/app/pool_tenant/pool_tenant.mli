@@ -219,7 +219,7 @@ val show_event : event -> string
 module Guard : sig
   module Actor : sig
     val to_authorizable
-      :  ?ctx:(string * string) list
+      :  ?ctx:_ Database.ctx
       -> t
       -> (Guard.Actor.t, Pool_message.Error.t) Lwt_result.t
 
@@ -231,7 +231,7 @@ module Guard : sig
 
   module Target : sig
     val to_authorizable
-      :  ?ctx:(string * string) list
+      :  ?ctx:_ Database.ctx
       -> t
       -> (Guard.Target.t, Pool_message.Error.t) Lwt_result.t
 

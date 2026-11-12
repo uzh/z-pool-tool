@@ -5,10 +5,7 @@ include Entity
 include Repo
 
 let find_all_id_with_role ?exclude pool role =
-  Guard.Persistence.ActorRole.find_actors_by_role
-    ~ctx:(Database.to_ctx pool)
-    ?exclude
-    role
+  Guard.Persistence.ActorRole.find_actors_by_role ~ctx:pool ?exclude role
   ||> CCList.map CCFun.(Guard.Uuid.Actor.to_string %> Pool_user.Id.of_string)
 ;;
 
