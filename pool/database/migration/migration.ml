@@ -67,18 +67,22 @@ let register_migration migration =
   | None -> registered_migrations := Map.add label (snd migration) !registered_migrations
 ;;
 
+(* [SET FOREIGN_KEY_CHECKS] is session state: both toggles and [f] run on the
+   same connection, and the checks are turned back on also when [f] fails. *)
 let with_disabled_fk_check database_label f =
-  let open Service in
-  query database_label (fun connection ->
+  Service.query database_label (fun connection ->
     let module Connection = (val connection : Caqti_lwt.CONNECTION) in
-    let%lwt () =
-      Connection.exec set_fk_check_request false |> Pool.raise_caqti_error database_label
-    in
+    let open Lwt_result.Syntax in
+    let* () = Connection.exec Service.set_fk_check_request false in
     Lwt.finalize
       (fun () -> f connection)
       (fun () ->
-         Connection.exec set_fk_check_request true
-         |> Pool.raise_caqti_error database_label))
+         Connection.exec Service.set_fk_check_request true
+         |> Lwt.map (function
+           | Ok () -> ()
+           | Error error ->
+             Logs.err (fun m ->
+               m "Failed to re-enable foreign key checks: %a" Caqti_error.pp error))))
 ;;
 
 let execute_steps db_ctx state steps =

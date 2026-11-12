@@ -1,6 +1,14 @@
 (env
  (dev
   (flags
-   (:standard -w +A-42-44-45-48-66-70 -warn-error +A-3))))
+   (:standard
+    -w
+    +A-42-44-45-48-66-70
+    -warn-error
+    +A-3
+    ; Database helpers taking plain Caqti requests, see pool/database/database.mli.
+    ; Remove to list every statement that doesn't declare its capabilities yet.
+    -alert
+    -unchecked_capabilities))))
 
 (data_only_dirs node_modules .devcontainer .git)

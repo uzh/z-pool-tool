@@ -4,6 +4,19 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
 
+### Fixed
+
+- A rolled-back database transaction left its connection with autocommit off, so later
+  statements on that pooled connection ran in a transaction that was never committed
+  (invisible writes, held table locks). This affected the job queue too
+- Job queue transactions are rolled back when a statement fails, not only on exceptions
+
+### Changed
+
+- The database layer runs on [veins](https://github.com/uzh/veins), which the context
+  design of the database refactoring (#647) moved to; guardian runs on the same pools
+  and contexts (guardian 0.6.0, `guardian-mariadb`)
+
 ## [0.14.0](https://github.com/uzh/z-pool-tool/tree/0.14.0) - 2026-11-23
 
 ### Added

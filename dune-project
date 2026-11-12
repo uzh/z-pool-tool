@@ -42,11 +42,17 @@
    (>= 3.14))
   digestif
   (guardian
-   (= 0.5.0))
+   (>= 0.6.0))
+  (guardian-mariadb
+   (>= 0.6.0))
   (logs
    (>= 0.7.0))
   (lwt
    (>= 5.7.0))
+  (veins
+   (>= 0.2.0))
+  (veins-mariadb
+   (>= 0.2.0))
   (mariadb
    (and
     (>= 2.0.0)
