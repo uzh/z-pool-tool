@@ -123,3 +123,31 @@ let check_clear_drains_pools _ () =
   Alcotest.(check int "old pool drained" 0 (Caqti_lwt_unix.Pool.size pool));
   Alcotest.(check bool "new pool in use" true (pool != new_pool)) |> Lwt.return
 ;;
+
+(* caqti-driver-mariadb (3.1) turns autocommit off to start a transaction and
+   back on when committing, but not when rolling back: the connection went back
+   to the pool in a transaction that was never committed *)
+let check_rollback_restores_autocommit _ () =
+  let open Caqti_request.Infix in
+  let autocommit_request = "SELECT @@autocommit" |> Caqti_type.(unit ->! bool) in
+  let ignore_exit f =
+    Lwt.catch f (function
+      | Exit -> Lwt.return_unit
+      | exn -> Lwt.reraise exn)
+  in
+  Database.connection_ctx Data.database_label
+  @@ fun db_ctx ->
+  let%lwt () =
+    ignore_exit (fun () ->
+      Database.query db_ctx (fun connection ->
+        Database.with_transaction connection (fun () -> Lwt.fail Exit)))
+  in
+  let%lwt after_with_transaction = Database.find db_ctx autocommit_request () in
+  let%lwt () =
+    ignore_exit (fun () -> Database.transaction db_ctx (fun _ -> Lwt.fail Exit))
+  in
+  let%lwt after_transaction = Database.find db_ctx autocommit_request () in
+  Alcotest.(check bool "autocommit after with_transaction" true after_with_transaction);
+  Alcotest.(check bool "autocommit after transaction" true after_transaction)
+  |> Lwt.return
+;;
