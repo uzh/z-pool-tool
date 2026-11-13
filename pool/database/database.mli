@@ -119,22 +119,35 @@ type no_transaction = Veins.Ctx.no_transaction
 (** Phantom type signaling the connection is in a transaction *)
 type transaction = Veins.Ctx.transaction
 
-type 'a ctx = 'a Veins.Ctx.t
+(** Every right pool's and guardian's statements may need, see
+    {!Veins.Role}. *)
+type grants =
+  [ `Read
+  | `Write
+  | `Schema
+  ]
+
+(** The role pool's contexts run as: the database owner, granting [grants]. *)
+val owner : grants Veins.Role.t
+
+(** A context on pool's role. Veins contexts of every role are
+    [('a, 'g) Veins.Ctx.t]; pool's own helpers take this one. *)
+type 'a ctx = ('a, grants) Veins.Ctx.t
 
 type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn (** Runtime witness. See {!txn_of_ctx}. *)
 
-type any_ctx = Veins.Ctx.any = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
 
 (** The veins pool instance pool runs on. Its helpers take
-    [Veins.Request.t] values, which declare the capabilities a statement
-    needs; the helpers below ({!exec}, {!find}, …) take plain Caqti requests
-    and declare none. *)
+    [Veins.Request.t] values, which declare the rights a statement needs
+    ({!Veins.Need}); the helpers below ({!exec}, {!find}, …) take plain Caqti
+    requests and declare none. *)
 module Db : Veins.Pools_sig.Sig
 
 (** Guardian's database layer: the same pools as this module. *)
-module Guard : Guardian_backend.Database.Sig with type 'a ctx = 'a ctx
+module Guard : Guardian_backend.Database.Sig with type ('a, 'g) ctx = ('a, 'g) Veins.Ctx.t
 
 (** [after_commit db_ctx f] runs [f] right away unless [db_ctx] is a
     transaction; then [f] runs once it has committed, and is dropped on
@@ -199,28 +212,39 @@ val query
   :  _ ctx
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val collect
   :  _ ctx
   -> ('a, 'b, [< `Many | `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b list Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec : _ ctx -> ('a, unit, [< `Zero ]) Caqti_request.t -> 'a -> unit Lwt.t
+
 val find : _ ctx -> ('a, 'b, [< `One ]) Caqti_request.t -> 'a -> 'b Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val find_opt
   :  _ ctx
   -> ('a, 'b, [< `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b option Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val populate : _ ctx -> string -> string list -> 'a Caqti_type.t -> 'a list -> unit Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 (** [with_transaction connection f] runs [f] in a transaction on
     [connection]: commits on [Ok], rolls back on [Error] and on exceptions
@@ -237,7 +261,9 @@ val transaction
   -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val transaction_iter
   :  _ ctx
@@ -245,7 +271,9 @@ val transaction_iter
   -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> unit Lwt.t
-[@@alert unchecked_capabilities "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec_query
   :  ('a, unit, [< `Zero ]) Caqti_request.t
@@ -348,13 +376,15 @@ end
 
 module Error : sig
   (** The failure every database call raises (veins' {!Veins.Error.Failed}),
-      carrying the label and role it happened on and the untouched caqti error.
-      Match on {!cause} — mapping [`Unique_violation] onto an "already exists"
-      message, for instance — instead of on rendered error strings. *)
+      carrying the label, login and role it happened on and the untouched
+      caqti error. Match on {!cause} — mapping [`Unique_violation] onto an
+      "already exists" message, for instance — instead of on rendered error
+      strings. *)
 
   type failure = Veins.Error.failure =
     { label : Veins.Label.t
-    ; role : Veins.Role.t option
+    ; login : Veins.Login.t
+    ; role : string option
     ; error : Caqti_error.t
     }
 

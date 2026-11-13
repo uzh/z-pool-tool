@@ -2,7 +2,7 @@
    caller's held connection or open transaction. Guardian derives the rest of
    its database functions from these. *)
 module Make (Db : Veins.Pools_sig.Sig) = Guardian_backend.Database.Make (struct
-    type 'a ctx = 'a Veins.Ctx.t
+    type ('a, 'g) ctx = ('a, 'g) Veins.Ctx.t
     type default = Veins.Ctx.no_transaction
 
     (* Pool always passes the context explicitly. *)
