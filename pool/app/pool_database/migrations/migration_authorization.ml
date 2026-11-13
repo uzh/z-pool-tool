@@ -1,7 +1,7 @@
 let migration () =
   let open Database.Migration in
-  ()
-  |> Guard.Persistence.find_migrations
+  (* pool runs on MariaDB; guardian's schema history is per dialect *)
+  Guard.Persistence.find_migrations Veins.Dialect.Mariadb
   |> CCList.map (fun (key, date, sql) ->
     let new_step = Step.create ~label:(Format.asprintf "%s_%s" date key) sql in
     let ptime_to_human time =
