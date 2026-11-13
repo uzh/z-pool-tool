@@ -127,8 +127,20 @@ module After_commit = Veins.Ctx.After_commit
 
 type no_transaction = Veins.Ctx.no_transaction
 type transaction = Veins.Ctx.transaction
-type 'a ctx = 'a Veins.Ctx.t
-type any_ctx = Veins.Ctx.any = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+
+(* Every right pool's and guardian's statements may need. Pool runs all of
+   them as the database owner for now; contexts per application role (query,
+   command, ...) come later. *)
+type grants =
+  [ `Read
+  | `Write
+  | `Schema
+  ]
+
+let owner : grants Veins.Role.t = Veins.Role.owner
+
+type 'a ctx = ('a, grants) Veins.Ctx.t
+type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
 
 type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn

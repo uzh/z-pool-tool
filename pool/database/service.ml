@@ -29,7 +29,7 @@ let to_veins_database (database : Entity.t) =
   Veins.Database.create
     ~status:(status_to_veins status)
     (Entity.to_veins_label label)
-    (Veins.Database.Main (Entity.Url.value url |> Veins.Url.create))
+    (Entity.Url.value url |> Veins.Url.create)
 ;;
 
 module Db = Veins.Pools.Make (struct
@@ -67,7 +67,8 @@ module Pool = struct
 
   let find_by_url ?(allowed_status = Entity.Status.[ Active ]) url =
     find_all ~allowed_status ~exclude:[] ()
-    |> CCList.find_opt (fun (database : Entity.t) -> Entity.Url.equal (Entity.url database) url)
+    |> CCList.find_opt (fun (database : Entity.t) ->
+      Entity.Url.equal (Entity.url database) url)
     |> CCOption.to_result Pool_message.(Error.NotFound Field.Url)
   ;;
 
@@ -76,7 +77,8 @@ module Pool = struct
     | Some _ ->
       let msg =
         [%string
-          "Failed to add pool: Pool already exists %{Entity.Label.value (Entity.label database)}"]
+          "Failed to add pool: Pool already exists %{Entity.Label.value (Entity.label \
+           database)}"]
       in
       Logs.err (fun m -> m ~tags:(tags (Entity.label database)) "%s" msg);
       failwith msg
@@ -110,34 +112,43 @@ module Pool = struct
   let fetch ?retries label = Db.Pool.fetch ?retries (Entity.to_veins_label label)
 end
 
-(* Pool's statements don't declare capabilities yet (single-URL databases have
-   all of them); new code should use [Db] with [Veins.Request.t]. *)
-let unchecked request = Veins.Request.create ~needs:[] request
+(* Pool's statements don't declare their needs yet, and its contexts run as
+   the database owner; new code should use [Db] with [Veins.Request.t]. *)
+let unchecked request = Veins.Request.create ~needs:Veins.Need.none request
+let owner = Entity.owner
 
 let label_ctx ?tags label =
-  Db.label_ctx ~tags:(Logger.Tags.extend label tags) (Entity.to_veins_label label)
+  Db.label_ctx
+    ~tags:(Logger.Tags.extend label tags)
+    ~role:owner
+    (Entity.to_veins_label label)
 ;;
 
 let connection_ctx ?tags label fcn =
-  Db.connection_ctx ~tags:(Logger.Tags.extend label tags) (Entity.to_veins_label label) fcn
+  Db.connection_ctx
+    ~tags:(Logger.Tags.extend label tags)
+    ~role:owner
+    (Entity.to_veins_label label)
+    fcn
 ;;
 
 let transaction_ctx ?tags label fcn =
   Db.transaction_ctx
     ~tags:(Logger.Tags.extend label tags)
+    ~role:owner
     (Entity.to_veins_label label)
     fcn
 ;;
 
-let query db_ctx fcn = Db.query ~needs:[] db_ctx fcn
+let query db_ctx fcn = Db.query ~needs:Veins.Need.none db_ctx fcn
 let collect db_ctx request = Db.collect db_ctx (unchecked request)
 let exec db_ctx request = Db.exec db_ctx (unchecked request)
 let find db_ctx request = Db.find db_ctx (unchecked request)
 let find_opt db_ctx request = Db.find_opt db_ctx (unchecked request)
-let populate db_ctx = Db.populate ~needs:[] db_ctx
+let populate db_ctx = Db.populate ~needs:Veins.Need.none db_ctx
 
 let transaction db_ctx ?setup ?cleanup fcn =
-  Db.transaction ?setup ?cleanup ~needs:[] db_ctx fcn
+  Db.transaction ?setup ?cleanup ~needs:Veins.Need.none db_ctx fcn
 ;;
 
 let exec_each fns connection =
