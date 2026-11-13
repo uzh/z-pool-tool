@@ -1,11 +1,13 @@
 (** The failure every database call raises (veins' {!Veins.Error.Failed}),
-    carrying the label and role it happened on and the untouched caqti error.
+    carrying the label, login and role it happened on and the untouched caqti
+    error.
     Match on {!cause} — mapping [`Unique_violation] onto an "already exists"
     message, for instance — instead of on rendered error strings. *)
 
 type failure = Veins.Error.failure =
   { label : Veins.Label.t
-  ; role : Veins.Role.t option
+  ; login : Veins.Login.t
+  ; role : string option
   ; error : Caqti_error.t
   }
 
