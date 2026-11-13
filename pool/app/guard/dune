@@ -4,7 +4,6 @@
   containers-data
   guardian
   guardian.backend
-  guardian-mariadb
   lwt
   pool_common
   database
