@@ -37,7 +37,7 @@ module Db = Veins.Pools.Make (struct
     let database_pool_size = Config.database_pool_size
     let expected_databases = Config.expected_databases
 
-    module Dialect = Veins_mariadb.Dialect
+    module Driver = Veins_mariadb.Driver
   end)
 
 module Pool = struct
