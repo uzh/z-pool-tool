@@ -43,8 +43,6 @@
   digestif
   (guardian
    (>= 0.6.0))
-  (guardian-mariadb
-   (>= 0.6.0))
   (logs
    (>= 0.7.0))
   (lwt
