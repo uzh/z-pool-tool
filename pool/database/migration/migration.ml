@@ -1,3 +1,12 @@
+(* Pool's migrations run through the veins migration runner: every step gets a
+   stable id (Veins.Migration.Id.derive from its namespace and position) and is
+   tracked individually in veins' state table.
+
+   The state of pool's previous engine (core_migration_state: a counter of
+   applied steps per namespace) is imported before every run, so databases
+   migrated before keep their state. That table is also kept up to date, so an
+   older pool release can still be deployed on top. *)
+
 open CCFun.Infix
 include Migration_entity
 
@@ -5,6 +14,7 @@ let src = Logs.Src.create "database.migration"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 module Map = CCMap.Make (String)
+module Runner = Veins.Migration.Make (Service.Db)
 
 let registered_migrations : steps Map.t ref = ref Map.empty
 
@@ -22,41 +32,16 @@ let schema =
     config
 ;;
 
+(* The table of pool's previous engine. *)
 let table () =
   CCOption.value
     ~default:"core_migration_state"
     (Sihl.Configuration.read schema).migration_state_table
 ;;
 
-let setup label () =
+let setup db_ctx () =
   Logs.debug (fun m -> m "Setting up table if not exists");
-  Migration_repo.create_table_if_not_exists label (table ())
-;;
-
-let has database_label namespace =
-  Migration_repo.get database_label (table ()) ~namespace |> Lwt.map CCOption.is_some
-;;
-
-let get_opt database_label namespace =
-  Migration_repo.get database_label (table ()) ~namespace
-;;
-
-let get database_label namespace =
-  let%lwt state = get_opt database_label namespace in
-  Lwt.return
-  @@
-  match state with
-  | Some state -> state
-  | None ->
-    raise (Exception (Printf.sprintf "Could not get migration state for %s" namespace))
-;;
-
-let upsert database_label state = Migration_repo.upsert database_label (table ()) state
-
-let increment database_label state =
-  let updated_state = Migration_repo.Migration.increment state in
-  let%lwt () = upsert database_label updated_state in
-  Lwt.return updated_state
+  Migration_repo.create_table_if_not_exists db_ctx (table ())
 ;;
 
 let register_migration migration =
@@ -67,212 +52,198 @@ let register_migration migration =
   | None -> registered_migrations := Map.add label (snd migration) !registered_migrations
 ;;
 
-(* [SET FOREIGN_KEY_CHECKS] is session state: both toggles and [f] run on the
-   same connection, and the checks are turned back on also when [f] fails. *)
-let with_disabled_fk_check database_label f =
-  Service.query database_label (fun connection ->
-    let module Connection = (val connection : Caqti_lwt.CONNECTION) in
-    let open Lwt_result.Syntax in
-    let* () = Connection.exec Service.set_fk_check_request false in
-    Lwt.finalize
-      (fun () -> f connection)
-      (fun () ->
-         Connection.exec Service.set_fk_check_request true
-         |> Lwt.map (function
-           | Ok () -> ()
-           | Error error ->
-             Logs.err (fun m ->
-               m "Failed to re-enable foreign key checks: %a" Caqti_error.pp error))))
+let written_at = Veins.Migration.ptime_of_string "1970-01-01T00:00:00Z"
+
+let to_veins ((namespace, steps) : t) =
+  let open Veins.Migration in
+  CCList.foldi
+    (fun migration index { Migration_entity.Step.label; statement; check_fk } ->
+       add_step
+         (Step.create
+            ~id:(Id.create (Id.derive ~namespace ~index))
+            ~label
+            ~check_fk
+            statement)
+         migration)
+    (create (Namespace.create namespace) ~written_at)
+    steps
 ;;
 
-let execute_steps db_ctx state steps =
-  let open Caqti_request.Infix in
-  let tags = Logger.Tags.of_db_ctx db_ctx in
-  let namespace = Migration_repo.Migration.namespace state in
-  let rec run steps state =
-    match steps with
-    | [] -> Lwt.return state
-    | { Step.label; statement; check_fk = true } :: steps ->
-      Logs.debug (fun m -> m ~tags "Running %s" label);
-      let query (module Connection : Caqti_lwt.CONNECTION) =
-        let req = statement |> Caqti_type.(unit ->. unit) ~oneshot:true in
-        Connection.exec req ()
-      in
-      let%lwt () = Service.query db_ctx query in
-      Logs.debug (fun m -> m ~tags "Ran %s" label);
-      let%lwt state = increment db_ctx state in
-      run steps state
-    | { Step.label; statement; check_fk = false } :: steps ->
-      let%lwt () =
-        with_disabled_fk_check db_ctx (fun connection ->
-          Logs.debug (fun m -> m ~tags "Running %s without fk checks" label);
-          let query (module Connection : Caqti_lwt.CONNECTION) =
-            let req = statement |> Caqti_type.(unit ->. unit) ~oneshot:true in
-            Connection.exec req ()
-          in
-          query connection)
-      in
-      Logs.debug (fun m -> m ~tags "Ran %s" label);
-      let%lwt state = increment db_ctx state in
-      run steps state
-  in
-  let () =
-    match CCList.length steps with
-    | 0 -> Logs.debug (fun m -> m ~tags "No migrations to apply for %s" namespace)
-    | n -> Logs.debug (fun m -> m ~tags "Applying %i migrations for %s" n namespace)
-  in
-  run steps state
-;;
-
-let execute_migration db_ctx migration =
-  let open Utils.Lwt_result.Infix in
-  let tags = Logger.Tags.of_db_ctx db_ctx in
-  let namespace, steps = migration in
+let legacy_states db_ctx =
   let%lwt () = setup db_ctx () in
-  let upsert_state = upsert db_ctx in
-  let%lwt existing_state = get_opt db_ctx namespace in
-  let%lwt state, steps_to_apply =
-    match existing_state with
-    | Some state ->
-      if Migration_repo.Migration.dirty state
-      then (
-        Logs.err (fun m ->
-          m ~tags "Dirty migration found for %s, this has to be fixed manually" namespace);
-        Logs.info (fun m ->
-          m
-            ~tags
-            "Set the column 'dirty' from 1/true to 0/false after you have fixed the \
-             database state.");
-        raise Dirty_migration)
-      else
-        Lwt.return (state, Migration_repo.Migration.(steps_to_apply steps (version state)))
-    | None ->
-      (* If currently no state exists, an new one will be created. If there are steps to
-         execute, it is dirty *)
-      Logs.debug (fun m -> m ~tags "Setting up table for %s" namespace);
-      let dirty = CCList.is_empty steps |> not in
-      let state = Migration_repo.Migration.create ~namespace ~dirty in
-      let%lwt () = upsert_state state in
-      Lwt.return (state, steps)
-  in
-  let mark_as condition setter state =
-    if condition
-    then (
-      let updated_state = setter state in
-      let%lwt () = upsert_state updated_state in
-      Lwt.return updated_state)
-    else Lwt.return state
-  in
-  let mark_dirty state =
-    let open Migration_repo.Migration in
-    mark_as (state |> dirty |> not) mark_dirty state
-  in
-  let mark_clean state =
-    let open Migration_repo.Migration in
-    mark_as (state |> dirty) mark_clean state
-  in
-  match steps_to_apply with
-  | [] ->
-    Logs.info (fun m -> m ~tags "No migrations to execute for '%s'" namespace);
-    let%lwt (_ : Migration_repo.Migration.t) = mark_clean state in
-    Lwt_result.return ()
-  | steps_to_apply ->
+  Migration_repo.get_all db_ctx (table ())
+;;
+
+let find_state states namespace =
+  CCList.find_opt
+    (Migration_repo.Migration.namespace %> CCString.equal namespace)
+    states
+;;
+
+(* Records the steps counted in core_migration_state as applied in veins'
+   state table. A dirty namespace (a migration failed half way under the
+   previous engine) has to be fixed by hand first. *)
+let import_legacy_state db_ctx migrations =
+  let tags = Logger.Tags.of_db_ctx db_ctx in
+  let label = Veins.Ctx.label db_ctx in
+  let%lwt states = legacy_states db_ctx in
+  match CCList.filter Migration_repo.Migration.dirty states with
+  | _ :: _ as dirty ->
+    CCList.iter
+      (fun state ->
+         Logs.err (fun m ->
+           m
+             ~tags
+             "Dirty migration found for %s, this has to be fixed manually"
+             (Migration_repo.Migration.namespace state)))
+      dirty;
     Logs.info (fun m ->
       m
         ~tags
-        "Executing %d migrations for '%s'..."
-        (CCList.length steps_to_apply)
-        namespace);
-    let%lwt state = mark_dirty state in
-    Lwt.catch
-      (fun () ->
-         execute_steps db_ctx state steps_to_apply
-         >|> mark_clean
-         ||> CCFun.const (CCResult.return ()))
-      (fun exn ->
-         let err = Printexc.to_string exn in
-         let error_message =
-           Format.asprintf "Error while running migration '%a': %s" pp migration err
-         in
-         Logs.err (fun m -> m ~tags "%s" error_message);
-         Lwt_result.fail (Pool_message.Error.MigrationFailed error_message))
+        "Set the column 'dirty' from 1/true to 0/false after you have fixed the \
+         database state.");
+    raise Dirty_migration
+  | [] ->
+    let%lwt () =
+      Lwt_list.iter_s
+        (fun ((namespace, _) as migration) ->
+           match find_state states namespace with
+           | Some state when Migration_repo.Migration.version state > 0 ->
+             Runner.mark_applied
+               label
+               (to_veins migration)
+               ~steps:(Migration_repo.Migration.version state)
+           | Some _ | None -> Lwt.return_unit)
+        migrations
+    in
+    Lwt.return states
 ;;
 
-let execute label migrations =
-  let open Utils.Lwt_result.Infix in
-  Service.transaction_ctx label
-  @@ fun db_ctx ->
+let applied_steps label migration =
+  let%lwt statuses = Runner.status ~migrations:[ migration ] label () in
+  match statuses with
+  | (_, applied, _) :: _ -> Lwt.return applied
+  | [] -> Lwt.return 0
+;;
+
+(* Keeps core_migration_state in step, so an older pool release sees the
+   migrations as applied. *)
+let record_legacy_state db_ctx states ns ~applied ~failed =
+  let open Migration_repo.Migration in
+  let current = find_state states ns in
+  let unchanged =
+    CCOption.map_or
+      ~default:false
+      (fun state -> version state = applied && dirty state = failed)
+      current
+  in
+  if unchanged
+  then Lwt.return_unit
+  else
+    create ~namespace:ns ~dirty:failed
+    |> with_version applied
+    |> Migration_repo.upsert db_ctx (table ())
+;;
+
+let execute database_label migrations =
+  let db_ctx = Service.label_ctx database_label in
+  let label = Veins.Ctx.label db_ctx in
   let tags = Logger.Tags.of_db_ctx db_ctx in
   let n = CCList.length migrations in
   if n > 0
-  then Logs.info (fun m -> m ~tags "Looking at %i migrations" (CCList.length migrations))
+  then Logs.info (fun m -> m ~tags "Looking at %i migrations" n)
   else Logs.info (fun m -> m ~tags "No migrations to execute");
-  let rec run migrations =
-    match migrations with
-    | [] -> Lwt_result.return ()
-    | migration :: migrations ->
-      execute_migration db_ctx migration >>= fun () -> run migrations
+  let fail message =
+    Logs.err (fun m -> m ~tags "%s" message);
+    Lwt_result.fail (Pool_message.Error.MigrationFailed message)
   in
-  run migrations
+  try%lwt
+    let%lwt states = import_legacy_state db_ctx migrations in
+    let rec run = function
+      | [] -> Lwt_result.return ()
+      | ((namespace, steps) as migration) :: migrations ->
+        let veins_migration = to_veins migration in
+        let%lwt result = Runner.up label veins_migration in
+        let%lwt applied =
+          match result with
+          | Ok () -> Lwt.return (CCList.length steps)
+          | Error _ -> applied_steps label veins_migration
+        in
+        let%lwt () =
+          record_legacy_state
+            db_ctx
+            states
+            namespace
+            ~applied
+            ~failed:(CCResult.is_error result)
+        in
+        (match result with
+         | Ok () -> run migrations
+         | Error error ->
+           fail
+             (Format.asprintf
+                "Error while running migration '%a': %s"
+                pp
+                migration
+                (Veins.Error.show error)))
+    in
+    run migrations
+  with
+  | Dirty_migration -> fail "Dirty migration state, fix it manually first"
+  | exn ->
+    fail (Format.asprintf "Error while running migrations: %s" (Printexc.to_string exn))
 ;;
 
-let run_all db_ctx () =
+let run_all database_label () =
   let steps = !registered_migrations |> Map.to_seq |> CCList.of_seq in
-  execute db_ctx steps
+  execute database_label steps
 ;;
 
 let migrations_status ?migrations db_ctx () =
   let migrations_to_check =
     match migrations with
-    | Some migrations -> migrations |> CCList.to_seq |> Map.of_seq
-    | None -> !registered_migrations
+    | Some migrations -> migrations
+    | None -> !registered_migrations |> Map.to_seq |> CCList.of_seq
   in
-  let%lwt migrations_states = Migration_repo.get_all db_ctx (table ()) in
-  let migration_states_namespaces =
-    migrations_states |> CCList.map Migration_repo.Migration.namespace
+  let label = Veins.Ctx.label db_ctx in
+  let%lwt () =
+    try%lwt
+      let%lwt (_ : Migration_repo.Migration.t list) =
+        import_legacy_state db_ctx migrations_to_check
+      in
+      Lwt.return_unit
+    with
+    | Dirty_migration -> Lwt.return_unit
   in
-  let registered_migrations_namespaces =
-    Map.to_seq migrations_to_check |> CCList.of_seq |> CCList.map fst
+  let veins_migrations = CCList.map to_veins migrations_to_check in
+  let%lwt statuses = Runner.status ~migrations:veins_migrations label () in
+  let%lwt drifts = Runner.check ~migrations:veins_migrations label () in
+  let registered =
+    CCList.map
+      (fun (namespace, applied, total) ->
+         Veins.Migration.Namespace.value namespace, Some (total - applied))
+      statuses
   in
-  let namespaces_to_check =
-    CCList.concat [ migration_states_namespaces; registered_migrations_namespaces ]
-    |> CCList.uniq ~eq:String.equal
+  let orphaned =
+    CCList.filter_map
+      (function
+        | Veins.Migration.Orphaned { namespace; step_ids } ->
+          Some
+            (Veins.Migration.Namespace.value namespace, Some (-CCList.length step_ids))
+        | Veins.Migration.Pending _ -> None)
+      drifts
   in
-  Lwt.return
-  @@ CCList.map
-       (fun namespace ->
-          let migrations = Map.find_opt namespace migrations_to_check in
-          let migration_state =
-            CCList.find_opt
-              (Migration_repo.Migration.namespace %> CCString.equal namespace)
-              migrations_states
-          in
-          match migrations, migration_state with
-          | None, None -> namespace, None
-          | None, Some migration_state ->
-            namespace, Some (-Migration_repo.Migration.version migration_state)
-          | Some migrations, Some migration_state ->
-            let unapplied_migrations_count =
-              CCList.length migrations - Migration_repo.Migration.version migration_state
-            in
-            namespace, Some unapplied_migrations_count
-          | Some migrations, None -> namespace, Some (CCList.length migrations))
-       namespaces_to_check
+  Lwt.return (registered @ orphaned)
 ;;
 
 let pending_migrations ?migrations db_ctx () =
   let%lwt unapplied = migrations_status ?migrations db_ctx () in
-  let rec find_pending result = function
-    | (namespace, Some n) :: xs ->
-      if n > 0
-      then (
-        let result = CCList.cons (namespace, n) result in
-        find_pending result xs)
-      else find_pending result xs
-    | (_, None) :: xs -> find_pending result xs
-    | [] -> result
-  in
-  Lwt.return @@ find_pending [] unapplied
+  CCList.filter_map
+    (function
+      | namespace, Some n when n > 0 -> Some (namespace, n)
+      | _, Some _ | _, None -> None)
+    unapplied
+  |> Lwt.return
 ;;
 
 let check_migrations_status ?migrations db_ctx () =

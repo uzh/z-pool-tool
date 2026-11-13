@@ -12,6 +12,7 @@ module Migration : sig
   val mark_dirty : t -> t
   val mark_clean : t -> t
   val increment : t -> t
+  val with_version : int -> t -> t
   val steps_to_apply : 'a list -> int -> 'a list
   val dirty : t -> bool
   val t : t Caqti_type.t
@@ -27,6 +28,7 @@ end = struct
   let mark_dirty state = { state with dirty = true }
   let mark_clean state = { state with dirty = false }
   let increment state = { state with version = state.version + 1 }
+  let with_version version state = { state with version }
   let steps_to_apply steps version = CCList.drop version steps
 
   let t =
