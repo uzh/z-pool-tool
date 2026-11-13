@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- Migrations run through the veins migration runner, which tracks every step by a stable
+  id (derived from its namespace and position). The step counts of `core_migration_state`
+  are imported before every run, so migrated databases keep their state, and the table is
+  still updated, so an older release can be deployed on top. A dirty namespace still
+  stops the run
 - The database layer runs on [veins](https://github.com/uzh/veins), which the context
   design of the database refactoring (#647) moved to; guardian runs on the same pools
   and contexts (guardian 0.6.0, `guardian-mariadb`)
