@@ -8,7 +8,7 @@ module Logs = (val Logs.src_log src : Logs.LOG)
 
 module Config = struct
   let database = Entity.(create root (database_url ()))
-  let database_pool_size = 10
+  let database_pool_size = Entity.pool_size ()
   let expected_databases = 5
 end
 
