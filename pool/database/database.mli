@@ -1,32 +1,4 @@
-module Caqti_encoders : sig
-  module Data : sig
-    type _ t =
-      | [] : unit t
-      | ( :: ) : ('a * 'b t) -> ('a * 'b) t
-
-    val make_value : 'a t -> 'a
-  end
-
-  module Schema : sig
-    type _ t =
-      | [] : unit t
-      | ( :: ) : ('a Caqti_type.t * 'b t) -> ('a * 'b) t
-
-    val make_type : 'a t -> 'a Caqti_type.t
-  end
-
-  val custom
-    :  encode:('b -> ('a Data.t, string) result)
-    -> decode:('a -> ('b, string) result)
-    -> 'a Schema.t
-    -> 'b Caqti_type.t
-
-  val custom_ok
-    :  encode:('b -> 'a Data.t)
-    -> decode:('a -> 'b)
-    -> 'a Schema.t
-    -> 'b Caqti_type.t
-end
+module Caqti_encoders = Veins.Caqti_encoders
 
 module Dynparam : sig
   type t = Pack : 'a Caqti_type.t * 'a -> t

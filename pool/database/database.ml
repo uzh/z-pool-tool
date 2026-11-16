@@ -2,7 +2,7 @@ open CCFun
 include Entity
 include Service
 module Logger = Logger
-module Caqti_encoders = Caqti_encoders
+module Caqti_encoders = Veins.Caqti_encoders
 module Migration = Migration
 module Error = Database_error
 
