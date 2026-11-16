@@ -33,8 +33,8 @@ end
 
 let t =
   let decode (label, (url, (status, ()))) = Ok (create ~status label url) in
-  let encode t : ('a Caqti_encoders.Data.t, string) result =
-    Ok Caqti_encoders.Data.[ label t; url t; status t ]
+  let encode t : ('a Veins.Caqti_encoders.Data.t, string) result =
+    Ok Veins.Caqti_encoders.Data.[ label t; url t; status t ]
   in
-  Caqti_encoders.(custom ~encode ~decode Schema.[ Label.t; Url.t; Status.t ])
+  Veins.Caqti_encoders.(custom ~encode ~decode Schema.[ Label.t; Url.t; Status.t ])
 ;;

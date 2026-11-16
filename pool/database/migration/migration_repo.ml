@@ -32,7 +32,7 @@ end = struct
   let steps_to_apply steps version = CCList.drop version steps
 
   let t =
-    let open Caqti_encoders in
+    let open Veins.Caqti_encoders in
     let decode (namespace, (version, (dirty, ()))) = Ok { namespace; version; dirty } in
     let encode t : ('a Data.t, string) result =
       Ok Data.[ namespace t; version t; dirty t ]
