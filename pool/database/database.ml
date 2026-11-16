@@ -15,10 +15,10 @@ let log_start label =
   Logs.info (fun m -> m ~tags:(Logger.Tags.create label) "Start database")
 ;;
 
-let test_connection url =
-  let uri = url |> Url.value |> Uri.of_string in
-  Caqti_lwt_unix.with_connection uri (fun (_ : Caqti_lwt.connection) ->
-    Lwt_result.return ())
+(* Connects the way the pools do (driver, timeouts, session settings), but
+   without registering the database. *)
+let test_connection url : (unit, Veins.Error.t) Lwt_result.t =
+  Db.Pool.test (Url.value url |> Veins.Url.create)
 ;;
 
 module Pool = struct
@@ -34,7 +34,7 @@ module Pool = struct
   let create_tested label url =
     match%lwt test_connection url with
     | Ok () -> create label url |> Lwt.return_ok
-    | Error (_ : Caqti_error.load_or_connect) ->
+    | Error (_ : Veins.Error.t) ->
       Lwt_result.fail Pool_message.(Error.Invalid Field.DatabaseUrl)
   ;;
 
@@ -119,7 +119,7 @@ module Pool = struct
       let* database = Repo.find db_ctx database_label in
       match%lwt database |> url |> test_connection with
       | Ok () -> Lwt.return_ok ()
-      | Error (_ : Caqti_error.load_or_connect) ->
+      | Error (_ : Veins.Error.t) ->
         let%lwt () = update_status (database |> label) Status.ConnectionIssue in
         Lwt_result.fail Pool_message.(Error.SessionTenantNotFound)
     ;;
