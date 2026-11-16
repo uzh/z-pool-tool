@@ -12,22 +12,12 @@ module Config = struct
   let expected_databases = 5
 end
 
-let status_to_veins : Entity.Status.t -> Veins.Status.t = function
-  | Entity.Status.Active -> Veins.Status.Active
-  | Entity.Status.ConnectionIssue -> Veins.Status.ConnectionIssue
-  | Entity.Status.Disabled -> Veins.Status.Disabled
-  | Entity.Status.Maintenance -> Veins.Status.Maintenance
-  | Entity.Status.MigrationsConnectionIssue -> Veins.Status.MigrationsConnectionIssue
-  | Entity.Status.MigrationsFailed -> Veins.Status.MigrationsFailed
-  | Entity.Status.MigrationsPending -> Veins.Status.MigrationsPending
-;;
-
 let to_veins_database (database : Entity.t) =
   let label = Entity.label database in
   let url = Entity.url database in
   let status = Entity.status database in
   Veins.Database.create
-    ~status:(status_to_veins status)
+    ~status
     (Entity.to_veins_label label)
     (Entity.Url.value url |> Veins.Url.create)
 ;;
@@ -151,17 +141,7 @@ let transaction db_ctx ?setup ?cleanup fcn =
   Db.transaction ?setup ?cleanup ~needs:Veins.Need.none db_ctx fcn
 ;;
 
-let exec_each fns connection =
-  CCList.fold_left
-    (fun acc fn -> Lwt_result.bind acc (fun () -> fn connection))
-    (Lwt_result.return ())
-    fns
-;;
-
-let transaction_iter db_ctx ?setup ?cleanup fns =
-  transaction db_ctx ?setup ?cleanup (exec_each fns)
-;;
-
+let transaction_iter db_ctx fns = Db.transaction_iter ~needs:Veins.Need.none db_ctx fns
 let with_transaction = Db.connection_transaction
 
 (* Guardian runs on the same veins instance: same pools, and the caller's
