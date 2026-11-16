@@ -163,7 +163,10 @@ val resolve_ctx : ?db_ctx:_ ctx -> Label.t -> any_ctx
 
 module Logger : sig
   module Tags : sig
-    val add_label : string Logs.Tag.def
+    (** The tag of a context's database label: veins' own, so its log lines
+        carry it too. *)
+    val label : Veins.Label.t Logs.Tag.def
+
     val add : Label.t -> Logs.Tag.set -> Logs.Tag.set
     val create : Label.t -> Logs.Tag.set
     val extend : Label.t -> Logs.Tag.set option -> Logs.Tag.set

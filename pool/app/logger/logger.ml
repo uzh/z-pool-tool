@@ -3,7 +3,7 @@ open Logs
 
 let tag_req = Tag.def "request_id" ~doc:"Rock.Request/Response id" CCString.pp
 let tag_ip = Tag.def "request_ip" ~doc:"X-Real-IP" CCString.pp
-let tag_database = Database.Logger.Tags.add_label
+let tag_database = Veins.Ctx.label_tag
 let tag_user = Tag.def "user" ~doc:"User / Administrator email" CCString.pp
 let app_channel = ref None
 let error_channel = ref None
@@ -68,6 +68,9 @@ let pp_header ~pp_h ppf (l, h) =
 
 let pp_exec_header ?(tags = Tag.empty) src =
   let find tag = Tag.find tag tags |> CCOption.get_or ~default:"-" in
+  let find_database () =
+    Tag.find tag_database tags |> CCOption.map_or ~default:"-" Veins.Label.value
+  in
   let pp_h ppf style level =
     let now =
       let now = Utils.Ptime.now () in
@@ -81,7 +84,7 @@ let pp_exec_header ?(tags = Tag.empty) src =
     let styles =
       [ style, level
       ; `Magenta, Src.name src
-      ; `Green, find tag_database
+      ; `Green, find_database ()
       ; `Red, find tag_ip
       ; `Red, find tag_req
       ; `Cyan, find tag_user

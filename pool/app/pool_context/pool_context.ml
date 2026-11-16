@@ -110,13 +110,13 @@ module Logger = struct
         find req
         |> of_result
         >|= (fun { database_label; user; _ } ->
-        database_label |> Database.Label.value, user |> show_log_user)
-        |> value ~default:(default, default)
+        database_label, user |> show_log_user)
+        |> value ~default:(Database.Label.of_string default, default)
       in
       let open Logs.Tag in
       empty
       |> add Logger.tag_req id
-      |> add Logger.tag_database database_label
+      |> Database.Logger.Tags.add database_label
       |> add Logger.tag_user user
       |> add Logger.tag_ip ip
     ;;
@@ -124,7 +124,7 @@ module Logger = struct
     let context { database_label; user; _ } : Logs.Tag.set =
       let open Logs.Tag in
       empty
-      |> add Logger.tag_database (database_label |> Database.Label.value)
+      |> Database.Logger.Tags.add database_label
       |> add Logger.tag_user (user |> show_log_user)
     ;;
   end
@@ -142,13 +142,13 @@ module Logger = struct
           find req
           |> of_result
           >|= (fun { database_label; api_key; _ } ->
-          database_label |> Database.Label.value, Api_key.(Id.value api_key.id))
-          |> value ~default:(default, default)
+          database_label, Api_key.(Id.value api_key.id))
+          |> value ~default:(Database.Label.of_string default, default)
         in
         let open Logs.Tag in
         empty
         |> add Logger.tag_req id
-        |> add Logger.tag_database database_label
+        |> Database.Logger.Tags.add database_label
         |> add Logger.tag_user api_key
         |> add Logger.tag_ip ip
       ;;
@@ -156,7 +156,7 @@ module Logger = struct
       let context { database_label; api_key; _ } : Logs.Tag.set =
         let open Logs.Tag in
         empty
-        |> add Logger.tag_database (database_label |> Database.Label.value)
+        |> Database.Logger.Tags.add database_label
         |> add Logger.tag_user Api_key.(Id.value api_key.id)
       ;;
     end
