@@ -153,7 +153,7 @@ let exec_query request input (module Connection : Caqti_lwt.CONNECTION) =
 ;;
 
 let exclude_ids column_name decode_id dyn exclude =
-  let sql = "UNHEX(REPLACE(?, '-', ''))" in
+  let sql = Veins.Dialect.uuid_value_fragment Veins.Dialect.Mariadb "?" in
   match exclude with
   | [] -> dyn, None
   | exclude ->
