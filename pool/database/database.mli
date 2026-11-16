@@ -1,12 +1,7 @@
 module Caqti_encoders = Veins.Caqti_encoders
 
-module Dynparam : sig
-  type t = Pack : 'a Caqti_type.t * 'a -> t
-
-  val empty : t
-  val prefix : 'a Caqti_type.t -> 'a -> t -> t
-  val add : 'a Caqti_type.t -> 'a -> t -> t
-end
+(** Veins' dynamic parameter lists. *)
+module Dynparam = Veins.Dynparam
 
 module Label : sig
   include Pool_model.Base.StringSig
@@ -21,7 +16,7 @@ module Url : sig
 end
 
 module Status : sig
-  type t =
+  type t = Veins.Status.t =
     | Active
     | ConnectionIssue
     | Disabled
@@ -110,7 +105,10 @@ type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn (** Runtime witness. See {!txn_of_ctx}. *)
 
-type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+type 'g any = 'g Veins.Ctx.any = Any : ('maybe_txn, 'g) Veins.Ctx.t -> 'g any
+[@@ocaml.unboxed]
+
+type any_ctx = grants any
 
 (** The veins pool instance pool runs on. Its helpers take
     [Veins.Request.t] values, which declare the rights a statement needs
@@ -239,8 +237,6 @@ val transaction
 
 val transaction_iter
   :  _ ctx
-  -> ?setup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
-  -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> unit Lwt.t
 [@@alert

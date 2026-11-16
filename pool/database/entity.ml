@@ -1,12 +1,5 @@
 open CCFun
-
-module Dynparam = struct
-  type t = Pack : 'a Caqti_type.t * 'a -> t
-
-  let empty = Pack (Caqti_type.unit, ())
-  let prefix t x (Pack (t', x')) = Pack (Caqti_type.t2 t t', (x, x'))
-  let add t x (Pack (t', x')) = Pack (Caqti_type.t2 t' t, (x', x))
-end
+module Dynparam = Veins.Dynparam
 
 module Url = struct
   include Pool_model.Base.String
@@ -51,7 +44,7 @@ module Status = struct
     let print = Utils.ppx_printer
     let field = Pool_message.Field.Status
 
-    type t =
+    type t = Veins.Status.t =
       | Active [@name "active"] [@printer print "active"]
       | ConnectionIssue [@name "connection_issue"] [@printer print "connection_issue"]
       | Disabled [@name "disabled"] [@printer print "disabled"]
@@ -140,7 +133,11 @@ type grants =
 let owner : grants Veins.Role.t = Veins.Role.owner
 
 type 'a ctx = ('a, grants) Veins.Ctx.t
-type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+
+type 'g any = 'g Veins.Ctx.any = Any : ('maybe_txn, 'g) Veins.Ctx.t -> 'g any
+[@@ocaml.unboxed]
+
+type any_ctx = grants any
 
 type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
