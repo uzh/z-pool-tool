@@ -1,6 +1,6 @@
 (library
  (name logger)
- (libraries containers database)
+ (libraries containers database veins)
  (preprocess
   (pps
    lwt_ppx
