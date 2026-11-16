@@ -172,22 +172,9 @@ let exclude_ids column_name decode_id dyn exclude =
     |> CCPair.make dyn
 ;;
 
-let set_fk_check_request =
-  let open Caqti_request.Infix in
-  "SET FOREIGN_KEY_CHECKS = ?" |> Caqti_type.(bool ->. unit)
-;;
-
 let with_disabled_fk_check db_ctx f =
-  let open Lwt_result.Syntax in
   query db_ctx (fun connection ->
-    let module Connection = (val connection : Caqti_lwt.CONNECTION) in
-    let* () = Connection.exec set_fk_check_request false in
-    (f connection)
-      (* Use PPX for backtrace *)
-      [%lwt.finally
-        Connection.exec set_fk_check_request true
-        |> Lwt_result.map_error Caqti_error.show
-        |> Lwt.map CCResult.get_or_failwith])
+    Veins.Connection.without_fk_checks connection (fun () -> f connection))
 ;;
 
 let message_templates_cleanup_requeset =
@@ -199,47 +186,62 @@ let message_templates_cleanup_requeset =
   |> Caqti_type.(unit ->. unit)
 ;;
 
-(** [truncate_table_names_request] request to return all table names
-
-    Skipped database tables:
-    - core_migration_state, veins_migration_state: migration state of the application
-    - pool_message_templates
-    - guardian_role_permissions
+(** Tables [clean_all] keeps:
+    - core_migration_state, {!Veins.Migration.state_table}: migration state of
+      the application
+    - pool_message_templates (only the entity specific templates are deleted)
     - pool_i18n
     - pool_system_settings *)
+let kept_tables () =
+  [ "core_migration_state"
+  ; Veins.Migration.state_table ()
+  ; "pool_message_templates"
+  ; "pool_i18n"
+  ; "pool_system_settings"
+  ]
+;;
 
+(** [truncate_table_names_request] request to return all base table names of
+    the database, see {!kept_tables} for the ones not to truncate *)
 let truncate_table_names_request =
-  let open Caqti_request.Infix in
-  {sql|
-      SELECT TABLE_NAME
-      FROM INFORMATION_SCHEMA.`TABLES`
-      WHERE TABLE_SCHEMA IN (DATABASE()) AND TABLE_NAME NOT IN ('core_migration_state', 'veins_migration_state', 'pool_message_templates', 'pool_i18n', 'pool_system_settings')
-    |sql}
-  |> Caqti_type.(unit ->* string) ~oneshot:true
+  Veins.Dialect.request
+    Caqti.Template.Request.Direct
+    Caqti.Templater.T.(unit -->* string)
+    Veins.Dialect.list_tables
+;;
+
+let truncate_request table =
+  Veins.Dialect.request
+    Caqti.Template.Request.Direct
+    Caqti.Templater.T.(unit -->. unit)
+    (fun kind -> Veins.Dialect.truncate kind ~table)
 ;;
 
 let clean_requests db_ctx =
-  let open Caqti_request.Infix in
   let tags = Logger.Tags.of_db_ctx db_ctx in
   let truncate_table table =
     Logs.debug (fun m -> m ~tags "Truncate table '%s'" table);
-    CCFormat.asprintf "TRUNCATE TABLE %s" table |> Caqti_type.(unit ->. unit)
+    truncate_request table
   in
+  let kept_tables = kept_tables () in
   let%lwt truncate_reqs =
     ()
     |> collect db_ctx truncate_table_names_request
-    |> Lwt.map (CCList.map truncate_table)
+    |> Lwt.map
+         (CCList.filter_map (fun table ->
+            if CCList.mem ~eq:CCString.equal table kept_tables
+            then None
+            else Some (truncate_table table)))
   in
   let manual_cleanups = [ message_templates_cleanup_requeset ] in
   Lwt.return (truncate_reqs @ manual_cleanups)
 ;;
 
 let clean_root_requests () =
-  let open Caqti_request.Infix in
   let tags = Logger.Tags.create Entity.root in
   let truncate_table table =
     Logs.debug (fun m -> m ~tags "Truncate root table '%s'" table);
-    CCFormat.asprintf "TRUNCATE TABLE %s" table |> Caqti_type.(unit ->. unit)
+    truncate_request table
   in
   let tables =
     [ "pool_announcements"; "pool_announcement_users_hide"; "pool_announcement_tenants" ]
