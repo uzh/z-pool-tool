@@ -145,8 +145,16 @@ let transaction_iter db_ctx fns = Db.transaction_iter ~needs:Veins.Need.none db_
 let with_transaction = Db.connection_transaction
 
 (* Guardian runs on the same veins instance: same pools, and the caller's
-   connection or transaction whenever one is passed. *)
-module Guard = Pools_guardian.Make (Db)
+   connection or transaction whenever one is passed. Pool always passes the
+   context explicitly, so a guardian call without [?ctx] raises instead of
+   running on the root database. *)
+module Guard =
+  Guardian_backend.Database.Make
+    (Guardian_backend.Database.Of_veins_explicit
+       (Db)
+       (struct
+         let missing_ctx = Pool_message.(Error.Exn (Error.Undefined Field.DatabaseLabel))
+       end))
 
 let exec_query request input (module Connection : Caqti_lwt.CONNECTION) =
   Connection.exec request input
