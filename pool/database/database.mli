@@ -261,88 +261,48 @@ val exclude_ids
 
 val clean_all : _ ctx -> unit Lwt.t
 
+(** Pool's migrations: veins migrations ({!Veins.Migration}) written in
+    MariaDB's SQL, whose steps take the ids derived from their namespace and
+    position, so steps must only ever be appended. *)
 module Migration : sig
-  exception Exception of string
-  exception Dirty_migration
+  type t = Veins.Migration.t
 
   module Step : sig
-    type t =
-      { label : string
-      ; statement : string
-      ; check_fk : bool
-      }
+    type t = Veins.Migration.Step.t
 
-    val equal : t -> t -> bool
-    val pp : Format.formatter -> t -> unit
-    val show : t -> string
+    (** A step of MariaDB SQL. *)
     val create : label:string -> ?check_fk:bool -> string -> t
   end
 
-  type steps = Step.t list
+  (** [empty namespace] is a migration without steps. A namespace starting
+      with the time it was written (YYYYMMDDhhmm) records it as written_at. *)
+  val empty : string -> t
 
-  val equal_steps : steps -> steps -> bool
-  val pp_steps : Format.formatter -> steps -> unit
-  val show_steps : steps -> string
+  val add_step : Step.t -> t -> t
+  val namespace : t -> string
 
-  type t = string * steps
-
-  val equal : t -> t -> bool
-  val show : t -> string
-  val to_sexp : string * steps -> Sexplib0.Sexp.t
-  val pp : Format.formatter -> string * steps -> unit
-  val empty : 'a -> 'a * 'b list
-  val add_step : 'a -> 'b * 'a list -> 'b * 'a list
-
-  (** [register_migration migration] registers a migration [migration] with the
-      migration service so it can be executed with `run_all`. *)
+  (** [register_migration migration] adds a migration of a service, run on
+      the root and every tenant before their own (see {!extend_migrations}). *)
   val register_migration : t -> unit
 
-  (** [execute database_label migrations] runs all migrations [migrations] on the
-      connection pool. *)
+  (** The registered migrations, ordered by namespace, followed by the given
+      ones; none at all, with an error logged, if a namespace repeats. *)
+  val extend_migrations : t list -> unit -> t list
+
+  (** [execute database_label migrations] applies the pending steps of
+      [migrations] in the order given, after checking they all have SQL for
+      the database's dialect. *)
   val execute : Label.t -> t list -> (unit, Pool_message.Error.t) Lwt_result.t
 
-  (** [run_all database_label ()] runs all migrations that have been registered on the
-      connection pool. *)
+  (** [run_all database_label ()] executes the registered migrations. *)
   val run_all : Label.t -> unit -> (unit, Pool_message.Error.t) Lwt_result.t
 
-  (** [migrations_status database_label ?migrations ()] returns a list of migration
-      namespaces and the number of their unapplied migrations.
-
-      By default, the migrations are checked that have been registered when
-      registering the migration service. Custom [migrations] can be provided to
-      override this behaviour. *)
-  val migrations_status
-    :  ?migrations:t list
-    -> _ ctx
-    -> unit
-    -> (string * int option) list Lwt.t
-
-  (** [check_migration_status database_label ?migrations ()] returns a list of migration
-      namespaces and the number of their unapplied migrations.
-
-      It does the same thing as {!migration_status} and additionally interprets
-      whether there are too many, not enough or just the right number of
-      migrations applied. If there are too many or not enough migrations
-      applied, a descriptive warning message is logged. *)
-  val check_migrations_status : ?migrations:t list -> _ ctx -> unit -> unit Lwt.t
-
-  (** [pending_migrations database_label ()] returns a list of migrations that need to be
-      executed in order to have all migrations applied on the connection pool.
-      The returned migration is a tuple [(namespace, number)] where [namespace]
-      is the namespace of the migration and [number] is the number of pending
-      migrations that need to be applied in order to achieve the desired schema
-      version.
-
-      An empty list means that there are no pending migrations and that the
-      database schema is up-to-date. *)
-  val pending_migrations
-    :  ?migrations:t list
-    -> _ ctx
-    -> unit
-    -> (string * int) list Lwt.t
-
-  val start : _ ctx -> unit -> unit Lwt.t
-  val extend_migrations : (string * steps) list -> unit -> (string * steps) list
+  (** Whether the application may run on the database: [Active] (up to date),
+      [MigrationsPending] (run [migrate]) or [MigrationsFailed] (a migration
+      failed half way, or has no SQL for the database's dialect: repair it by
+      hand). Logs the reason. Checks the registered migrations unless
+      [migrations] are given. *)
+  val status : ?migrations:t list -> _ ctx -> unit -> Status.t Lwt.t
 end
 
 module Error : sig
