@@ -18,6 +18,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   are imported before every run, so migrated databases keep their state, and the table is
   still updated, so an older release can be deployed on top. A dirty namespace still
   stops the run
+- Migrations are checked against the database's dialect before anything runs: pool's
+  steps are MariaDB SQL, so migrating a PostgreSQL database fails up front instead of
+  half way
+- The application no longer starts when the root database's migrations are pending or
+  failed (every deploy migrates first, so this means the migration failed). A tenant
+  with failed migrations (dirty, or without SQL for its dialect) gets the status
+  `migrations_failed` instead of `migrations_pending`; both show the maintenance page
 - The database layer runs on [veins](https://github.com/uzh/veins), which the context
   design of the database refactoring (#647) moved to; guardian runs on the same pools
   and contexts (guardian 0.6.0, `guardian-mariadb`)
