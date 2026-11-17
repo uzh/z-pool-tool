@@ -15,10 +15,9 @@ let log_start label =
   Logs.info (fun m -> m ~tags:(Logger.Tags.create label) "Start database")
 ;;
 
-(* Connects the way the pools do (driver, timeouts, session settings), but
-   without registering the database. *)
+(* Connects once to a URL, without registering a database. *)
 let test_connection url : (unit, Veins.Error.t) Lwt_result.t =
-  Db.Pool.test (Url.value url |> Veins.Url.create)
+  Veins.Connection.test (Url.value url |> Veins.Url.create)
 ;;
 
 module Pool = struct
@@ -117,7 +116,7 @@ module Pool = struct
       let open Utils.Lwt_result.Infix in
       let db_ctx = label_ctx root in
       let* database = Repo.find db_ctx database_label in
-      match%lwt database |> url |> test_connection with
+      match%lwt Db.Pool.test (to_veins_database database) with
       | Ok () -> Lwt.return_ok ()
       | Error (_ : Veins.Error.t) ->
         let%lwt () = update_status (database |> label) Status.ConnectionIssue in

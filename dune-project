@@ -49,8 +49,6 @@
    (>= 5.7.0))
   (veins
    (>= 0.2.0))
-  (veins-mariadb
-   (>= 0.2.0))
   (mariadb
    (and
     (>= 2.0.0)
