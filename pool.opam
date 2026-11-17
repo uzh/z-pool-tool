@@ -24,7 +24,6 @@ depends: [
   "logs" {>= "0.7.0"}
   "lwt" {>= "5.7.0"}
   "veins" {>= "0.2.0"}
-  "veins-mariadb" {>= "0.2.0"}
   "mariadb" {>= "2.0.0" & < "3.0.0"}
   "ocaml" {>= "4.14.0"}
   "ocaml-lsp-server" {with-dev-setup}
@@ -74,6 +73,5 @@ pin-depends: [
     ["guardian.0.6.0" "git+https://github.com/uzh/guardian.git#main"]
     ["guardian-mariadb.0.6.0" "git+https://github.com/uzh/guardian.git#main"]
     ["veins.0.2.0" "git+https://github.com/uzh/veins.git#main"]
-    ["veins-mariadb.0.2.0" "git+https://github.com/uzh/veins.git#main"]
     ["canary.0.0.4" "git+https://github.com/uzh/canary.git#0.0.4"]
 ]
