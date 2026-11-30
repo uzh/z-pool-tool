@@ -573,6 +573,32 @@ module Sql = struct
       in
       Database.find pool request pv |> Lwt.map CCResult.return
   ;;
+
+  let expire_time_windows_request =
+    {sql|
+      UPDATE pool_assignments
+      LEFT JOIN pool_sessions ON pool_assignments.session_uuid = pool_sessions.uuid
+      LEFT JOIN pool_experiments ON pool_sessions.experiment_uuid = pool_experiments.uuid
+      SET (no_show = TRUE, participated = FALSE)
+      WHERE
+        pool_experiments.survey_url IS NOT NULL
+        AND pool_assignments.no_show IS NULL
+        AND pool_assignments.participated IS NULL
+        AND pool_sessions.start > NOW()
+        AND DATE_ADD(pool_sessions.start, INTERVAL pool_sessions.duration SECOND) < NOW()
+        AND pool_sessions.canceled_at IS NULL
+    |sql}
+  ;;
+
+  let expire_time_windows pool =
+    let request =
+      expire_time_windows_request
+      |>
+      let open Caqti_request.Infix in
+      let open Caqti_type in
+      unit ->. unit
+    in
+    Database.exec pool request ()
 end
 
 let find = Sql.find
