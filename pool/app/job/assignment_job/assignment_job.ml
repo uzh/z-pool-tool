@@ -40,6 +40,11 @@ let run_all () =
   |> Lwt_list.iter_s (CCFun.flip Database.connection_ctx update_upcoming_assignments)
 ;;
 
+let expire_time_windows_all () =
+  Database.(Pool.Tenant.all ())
+  |> Lwt_list.iter_s (CCFun.flip Database.connection_ctx expire_time_windows)
+;;
+
 let start () =
   let open Schedule in
   let interval = Ptime.Span.of_int_s (60 * 60) |> ScheduledTimeSpan.of_span in
@@ -47,8 +52,16 @@ let start () =
     Logs.debug ~src (fun m -> m ~tags:Database.(Logger.Tags.create Pool.Root.label) "Run");
     run_all ()
   in
-  create "upcoming_assignments_match_filter" (Every interval) None periodic_fcn
-  |> Schedule.add_and_start
+  let%lwt () =
+    create "upcoming_assignments_match_filter" (Every interval) None periodic_fcn
+    |> Schedule.add_and_start
+  in
+  let expire_fcn () =
+    Logs.debug ~src (fun m ->
+      m ~tags:Database.(Logger.Tags.create Pool.Root.label) "Expire time windows");
+    expire_time_windows_all ()
+  in
+  create "expire_time_windows" (Every interval) None expire_fcn |> Schedule.add_and_start
 ;;
 
 let lifecycle =
