@@ -94,3 +94,5 @@ let counters_of_session database_label session_id =
   let open Utils.Lwt_result.Infix in
   find_uncanceled_by_session database_label session_id ||> assignments_to_session_counters
 ;;
+
+let expire_time_windows = Repo.expire_time_windows
