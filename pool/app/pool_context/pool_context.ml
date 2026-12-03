@@ -109,8 +109,7 @@ module Logger = struct
       let database_label, user =
         find req
         |> of_result
-        >|= (fun { database_label; user; _ } ->
-        database_label, user |> show_log_user)
+        >|= (fun { database_label; user; _ } -> database_label, user |> show_log_user)
         |> value ~default:(Database.Label.of_string default, default)
       in
       let open Logs.Tag in

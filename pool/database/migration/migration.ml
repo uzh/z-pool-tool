@@ -1,14 +1,9 @@
 (* Pool's migrations are veins migrations with MariaDB SQL and derived step
-   ids (Veins.Migration.Id.derive of namespace and position). The veins
-   runner applies them, checks them against the connection's dialect first,
-   and tracks every step in its state table.
-
-   Veins.Migration.Counter_state (deprecated, hence the compiler alerts here)
-   imports the state of pool's previous engine (core_migration_state) before
-   every run and keeps it up to date. *)
-
-module Runner = Veins.Migration.Make (Service.Db)
-module Counters = Veins.Migration.Counter_state.Make (Service.Db)
+   ids (Veins.Migration.Id.derive of namespace and position), run by veins'
+   migration application: it checks every pending step against the
+   connection's dialect first and tracks every step in its state table. The
+   state of pool's previous engine (core_migration_state) is imported once
+   per database. *)
 
 let src = Logs.Src.create "database.migration"
 
@@ -93,111 +88,129 @@ let extend_migrations additional () =
     [])
 ;;
 
-(* The table of pool's previous engine. *)
+(* The root database and the tenants are veins' typed sets. Pool's previous
+   engine applied the migrations in the order of their lists, so each set gets
+   them with written_at moved forward where needed to keep that order: the
+   migrations named after their subject have no time of their own. Moving
+   written_at doesn't change the step ids. Out-of-order migrations are logged
+   and run, as the previous engine ran whatever was pending. *)
+module Sets =
+  Veins.Migration.Sets.Make
+    (struct
+      type t =
+        [ `Root
+        | `Tenant
+        ]
+
+      let all = [ `Root; `Tenant ]
+
+      let name = function
+        | `Root -> "root"
+        | `Tenant -> "tenant"
+      ;;
+
+      let out_of_order (_ : t) = `Warn
+    end)
+    (Service.Db)
+
+let set_for label = if Entity.Label.equal label Entity.root then `Root else `Tenant
+
+module App = Sets.App (struct
+    let set_for label = set_for (Entity.of_veins_label label)
+  end)
+
+let in_list_order migrations =
+  let one_second = Ptime.Span.of_int_s 1 in
+  CCList.fold_left
+    (fun (previous, acc) (migration : t) ->
+       let written_at =
+         match previous with
+         | Some previous
+           when not (Ptime.is_later migration.Veins.Migration.written_at ~than:previous)
+           -> Ptime.add_span previous one_second |> CCOption.get_exn_or "written_at"
+         | Some _ | None -> migration.Veins.Migration.written_at
+       in
+       Some written_at, { migration with Veins.Migration.written_at } :: acc)
+    (None, [])
+    migrations
+  |> snd
+  |> CCList.rev
+;;
+
+let register set migrations =
+  let registered = Sets.migrations set |> CCList.map namespace in
+  in_list_order migrations
+  |> CCList.filter (fun migration ->
+    not (CCList.mem ~eq:CCString.equal (namespace migration) registered))
+  |> CCList.iter (Sets.register ~sets:[ set ])
+;;
+
+(* The table of pool's previous engine, imported once per database. Pool no
+   longer writes it: a release before veins' migrations would run every
+   migration added since again, so roll forward. *)
 let counter_table () =
   Sihl.Configuration.read_string "MIGRATION_STATE_TABLE"
   |> CCOption.value ~default:"core_migration_state"
 ;;
 
-let import_counters label migrations =
-  Counters.import ~table:(counter_table ()) label migrations
-;;
-
-let applied_steps label migration =
-  let%lwt statuses = Runner.status ~migrations:[ migration ] label () in
-  match statuses with
-  | (_, applied, _) :: _ -> Lwt.return applied
-  | [] -> Lwt.return 0
+let import label =
+  App.Import.run
+    ~source:(Veins.Migration.Import.counter_state ~table:(counter_table ()) ())
+    label
 ;;
 
 let execute database_label migrations =
   let db_ctx = Service.label_ctx database_label in
   let label = Veins.Ctx.label db_ctx in
   let tags = Logger.Tags.of_db_ctx db_ctx in
-  let n = CCList.length migrations in
-  if n > 0
-  then Logs.info (fun m -> m ~tags "Looking at %i migrations" n)
-  else Logs.info (fun m -> m ~tags "No migrations to execute");
   let fail message =
     Logs.err (fun m -> m ~tags "%s" message);
     Lwt_result.fail (Pool_message.Error.MigrationFailed message)
   in
-  let open Utils.Lwt_result.Infix in
   let ( let* ) = Lwt_result.bind in
   try%lwt
-    let* () =
-      Runner.verify ~migrations label ()
-      >|- fun error -> Pool_message.Error.MigrationFailed (Veins.Error.show error)
+    register (set_for database_label) migrations;
+    let* (_ : Veins.Migration.Import.Report.t) =
+      import label
+      |> Lwt_result.map_error (fun error ->
+        Pool_message.Error.MigrationFailed (Veins.Error.show error))
     in
-    match%lwt import_counters label migrations with
-    | Error (`Dirty (_ : string list)) ->
-      fail "Dirty migration state, fix it manually first"
-    | Ok counters ->
-      let rec run = function
-        | [] -> Lwt_result.return ()
-        | migration :: migrations ->
-          let%lwt result = Runner.up label migration in
-          let%lwt applied =
-            match result with
-            | Ok () -> Lwt.return (CCList.length migration.Veins.Migration.steps)
-            | Error _ -> applied_steps label migration
-          in
-          let%lwt () =
-            Counters.record
-              ~table:(counter_table ())
-              label
-              counters
-              migration.Veins.Migration.namespace
-              ~applied
-              ~failed:(CCResult.is_error result)
-          in
-          (match result with
-           | Ok () -> run migrations
-           | Error error ->
-             fail
-               (Format.asprintf
-                  "Error while running migration '%s': %s"
-                  (namespace migration)
-                  (Veins.Error.show error)))
-      in
-      run migrations
+    match%lwt App.migrate label with
+    | Ok () -> Lwt_result.return ()
+    | Error error ->
+      fail (Format.asprintf "Error while running migrations: %s" (Veins.Error.show error))
   with
   | exn ->
     fail (Format.asprintf "Error while running migrations: %s" (Printexc.to_string exn))
 ;;
 
-let run_all database_label () = execute database_label !registered_migrations
-
 (* What the application may do with a database: run on it (Active), wait for
    [migrate] (MigrationsPending), or wait for someone to repair it
-   (MigrationsFailed: a dirty counter, or steps without SQL for its
-   dialect). Logs why it isn't Active. *)
+   (MigrationsFailed). Imports the previous engine's state first, as
+   [migrate] does. *)
 let status ?migrations db_ctx () : Entity.Status.t Lwt.t =
-  let migrations = CCOption.value migrations ~default:(extend_migrations [] ()) in
   let label = Veins.Ctx.label db_ctx in
+  let database_label = Entity.of_veins_label label in
   let tags = Logger.Tags.of_db_ctx db_ctx in
-  match%lwt import_counters label migrations with
-  | Error (`Dirty namespaces) ->
-    Logs.err (fun m ->
-      m
-        ~tags
-        "Migrations marked dirty, fix them manually: %s"
-        (CCString.concat ", " namespaces));
-    Lwt.return Entity.Status.MigrationsFailed
-  | Ok (_ : Veins.Migration.Counter_state.state) ->
-    let%lwt drifts = Runner.check ~migrations label () in
-    let is_unsupported = function
-      | Veins.Migration.Unsupported _ -> true
-      | Veins.Migration.Pending _ | Veins.Migration.Orphaned _ -> false
-    in
-    let is_pending = function
-      | Veins.Migration.Pending _ -> true
-      | Veins.Migration.Unsupported _ | Veins.Migration.Orphaned _ -> false
-    in
-    Lwt.return
-      (if CCList.exists is_unsupported drifts
-       then Entity.Status.MigrationsFailed
-       else if CCList.exists is_pending drifts
-       then Entity.Status.MigrationsPending
-       else Entity.Status.Active)
+  register
+    (set_for database_label)
+    (CCOption.value migrations ~default:(extend_migrations [] ()));
+  let log_error error =
+    Logs.err (fun m -> m ~tags "Migration status: %s" (Veins.Error.show error))
+  in
+  match%lwt import label with
+  | Error error ->
+    log_error error;
+    Lwt.return Entity.Status.MigrationsConnectionIssue
+  | Ok (_ : Veins.Migration.Import.Report.t) ->
+    (match%lwt App.ready label with
+     | Error error ->
+       log_error error;
+       Lwt.return Entity.Status.MigrationsConnectionIssue
+     | Ok Veins.Migration.Status.Ready -> Lwt.return Entity.Status.Active
+     | Ok (Veins.Migration.Status.Pending _) -> Lwt.return Entity.Status.MigrationsPending
+     | Ok (Veins.Migration.Status.Blocked (refusal, _)) ->
+       Logs.err (fun m ->
+         m ~tags "Migrations refused: %s" (Veins.Migration.Refusal.summary refusal));
+       Lwt.return Entity.Status.MigrationsFailed)
 ;;
