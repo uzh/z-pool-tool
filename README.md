@@ -139,7 +139,7 @@ Update/upgrade all package versions for ocaml and yarn packages.
 ## 🚀 Release new version
 
 1. Check [Maintenance Cycle](#🧑‍💻-maintenance)
-1. Update `CHANGELOG.md` and document changes made. Ensure the version to be releases has a header matching the version, follow previous releases.
-1. Commit your changes.
-1. Release version using `make version-[patch|minor|major]`
-1. Push changes and Git tag.
+1. Document the changes in `CHANGELOG.md` under `## [Unreleased]`. Do not add a version heading: the release step creates it.
+1. Commit your changes and switch to an up-to-date, clean `main`.
+1. Release with `make version-[patch|minor|major]`, or `make version V=X.Y.Z` for a specific version. This sets the version in `dune-project`, `package.json`, `pool.opam`, `pool.opam.locked` and `pool/version/version.ml`, turns the unreleased section into the version's section with today's date, commits and tags.
+1. Push the commit and the tag: `git push && git push origin X.Y.Z`.

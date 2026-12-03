@@ -86,8 +86,8 @@ db_down: ## Removes the database using docker-compose
 	docker-compose -f docker/docker-compose.dev.yml down
 
 .PHONY: version version-patch version-minor version-major
-version:
-	@echo "Usage: make version-{patch|minor|major}"
+version: ## Release: make version-{patch|minor|major}, or make version V=X.Y.Z (on main)
+	@if [ -n "$(V)" ]; then ./scripts/bump-version.sh "$(V)"; else echo "Usage: make version-{patch|minor|major} or make version V=X.Y.Z"; fi
 
 version-patch:
 	./scripts/bump-version.sh --patch
