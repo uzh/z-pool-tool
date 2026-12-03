@@ -289,19 +289,18 @@ module Migration : sig
       ones; none at all, with an error logged, if a namespace repeats. *)
   val extend_migrations : t list -> unit -> t list
 
-  (** [execute database_label migrations] applies the pending steps of
-      [migrations] in the order given, after checking they all have SQL for
-      the database's dialect. *)
+  (** [execute database_label migrations] imports the state of pool's
+      previous engine (core_migration_state) once, then applies the pending
+      steps of [migrations] in the order given (veins' root or tenant set,
+      by the label), after checking they all have SQL for the database's
+      dialect. *)
   val execute : Label.t -> t list -> (unit, Pool_message.Error.t) Lwt_result.t
 
-  (** [run_all database_label ()] executes the registered migrations. *)
-  val run_all : Label.t -> unit -> (unit, Pool_message.Error.t) Lwt_result.t
-
   (** Whether the application may run on the database: [Active] (up to date),
-      [MigrationsPending] (run [migrate]) or [MigrationsFailed] (a migration
-      failed half way, or has no SQL for the database's dialect: repair it by
-      hand). Logs the reason. Checks the registered migrations unless
-      [migrations] are given. *)
+      [MigrationsPending] (run [migrate]), [MigrationsFailed] (veins refuses
+      to migrate: a failed step or SQL missing for the database's dialect,
+      repair it by hand) or [MigrationsConnectionIssue]. Logs the reason.
+      Checks the registered migrations unless [migrations] are given. *)
   val status : ?migrations:t list -> _ ctx -> unit -> Status.t Lwt.t
 end
 
