@@ -23,7 +23,7 @@ let to_veins_database (database : Entity.t) =
 ;;
 
 module Db = Veins.Pools.Make (struct
-    let database = to_veins_database Config.database
+    let database () = to_veins_database Config.database
     let database_pool_size = Config.database_pool_size
     let expected_databases = Config.expected_databases
 

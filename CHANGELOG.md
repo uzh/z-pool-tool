@@ -13,11 +13,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
-- Migrations run through the veins migration runner, which tracks every step by a stable
-  id (derived from its namespace and position). The step counts of `core_migration_state`
-  are imported before every run, so migrated databases keep their state, and the table is
-  still updated, so an older release can be deployed on top. A dirty namespace still
-  stops the run
+- Migrations run as [veins](https://github.com/uzh/veins) migrations (veins 0.3.1), which
+  track every step by a stable id (derived from its namespace and position) and run the
+  root and tenant migrations in the order of their lists. The step counts of
+  `core_migration_state` are imported once per database, so migrated databases keep
+  their state; the table is no longer updated, so roll forward: an older release would
+  run every migration added since again. A dirty namespace becomes a failed step, which
+  stops the runs until it is repaired by hand
 - Migrations are checked against the database's dialect before anything runs: pool's
   steps are MariaDB SQL, so migrating a PostgreSQL database fails up front instead of
   half way
@@ -27,7 +29,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   `migrations_failed` instead of `migrations_pending`; both show the maintenance page
 - The database layer runs on [veins](https://github.com/uzh/veins), which the context
   design of the database refactoring (#647) moved to; guardian runs on the same pools
-  and contexts (guardian 0.6.0, `guardian-mariadb`)
+  and contexts
 
 ## [0.14.0](https://github.com/uzh/z-pool-tool/tree/0.14.0) - 2026-11-23
 

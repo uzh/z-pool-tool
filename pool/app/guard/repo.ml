@@ -4,8 +4,7 @@ module Dynparam = Database.Dynparam
 
 let tags_of_db_ctx = Database.Logger.Tags.of_db_ctx
 
-include
-  Guardian_backend.Make (Role.Actor) (Role.Role) (Role.Target) (Database.Guard)
+include Guardian_backend.Make (Role.Actor) (Role.Role) (Role.Target) (Database.Guard)
 
 let related_target_models = function
   | `Assignment -> [ `Experiment; `Session; `Assignment; `Location ]
