@@ -499,6 +499,10 @@ let suite =
               "email created event replaces unverified record"
               `Slow
               email_created_event_replaces_unverified_record
+          ; test_case
+              "password reset verification verifies admin"
+              `Slow
+              password_reset_verification_verifies_admin
           ] )
     ; ( "time window"
       , Time_window_test.[ test_case "confirm as contact" `Slow find_overlapping ] )

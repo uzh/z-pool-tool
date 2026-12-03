@@ -173,3 +173,67 @@ let email_created_event_replaces_unverified_record _ () =
     check bool "token2 differs from token1" true (not (Pool_token.equal token1 token2)));
   Lwt.return_unit
 ;;
+
+(** Admins are created confirmed but with an unverified email. A verification
+    link must verify them, also when an earlier link only marked the pending
+    record as verified and a password reset sends a new link. *)
+let password_reset_verification_verifies_admin _ () =
+  let open Utils.Lwt_result.Infix in
+  let current_user = Test_utils.Model.create_admin () in
+  Test_utils.Data.connection
+  @@ fun pool ->
+  let%lwt admin = Integration_utils.AdminRepo.create pool in
+  let user_id = Admin.id admin |> Admin.Id.to_user in
+  let address = Admin.email_address admin in
+  let handle events = Pool_event.handle_events pool current_user events in
+  Alcotest.(
+    check
+      bool
+      "admin starts unverified"
+      true
+      (CCOption.is_none admin.Admin.email_verified));
+  (* Stuck state: the record of the admin creation mail was marked verified
+     without verifying the admin. *)
+  let%lwt creation_token = Email.create_token pool address in
+  let%lwt () =
+    [ Email.Created (address, creation_token, user_id) |> Pool_event.email_verification ]
+    |> handle
+  in
+  let%lwt stale =
+    Email.find_unverified_by_address pool address ||> Pool_common.Utils.get_or_failwith
+  in
+  let%lwt () = [ Email.EmailVerified stale |> Pool_event.email_verification ] |> handle in
+  (* Password reset request for an unverified admin *)
+  let%lwt reset_token = Email.renew_token pool address in
+  let%lwt () =
+    [ Email.Created (address, reset_token, user_id) |> Pool_event.email_verification ]
+    |> handle
+  in
+  (* Opening the verification link *)
+  let%lwt pending =
+    Pool_token.read pool reset_token ~k:Pool_message.Field.(show Email)
+    ||> CCOption.get_exn_or "reset token is not readable"
+    ||> Pool_user.EmailAddress.of_string
+    >|> Email.find_unverified_by_address pool
+    ||> Pool_common.Utils.get_or_failwith
+  in
+  let events, outcome =
+    Cqrs_command.User_command.(ConfirmEmail.handle (Admin admin) pending)
+    |> Pool_common.Utils.get_or_failwith
+  in
+  Alcotest.(
+    check
+      bool
+      "link verifies"
+      true
+      Cqrs_command.User_command.ConfirmEmail.(equal_outcome Verified outcome));
+  let%lwt () = handle events in
+  let%lwt admin =
+    Admin.find pool (Admin.id admin) ||> Pool_common.Utils.get_or_failwith
+  in
+  Alcotest.(
+    check bool "admin is verified" true (CCOption.is_some admin.Admin.email_verified));
+  let%lwt reset_token_active = Pool_token.is_active pool reset_token in
+  Alcotest.(check bool "reset token is used up" false reset_token_active);
+  Lwt.return_unit
+;;

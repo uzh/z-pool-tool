@@ -46,7 +46,6 @@ val token : unverified t -> Pool_token.t
 val verify : unverified t -> verified t
 val address : 'email t -> Pool_user.EmailAddress.t
 val user_id : 'email t -> Pool_user.Id.t
-val user_is_confirmed : 'email t -> bool
 val create : Pool_user.EmailAddress.t -> Pool_user.t -> Pool_token.t -> unverified t
 
 val find_unverified_by_user

@@ -214,10 +214,12 @@ let request_reset_password_post req =
       let email_address = Pool_user.email user in
       let reset_message () =
         PasswordReset.create db_ctx message_language (Tenant tenant) user
+        >|+ fun msg -> msg, []
       in
       let verification_message () =
-        let make_message token =
-          let open Pool_user in
+        let open Pool_user in
+        let%lwt token = Email.renew_token db_ctx email_address in
+        let%lwt msg =
           Message_template.SignUpVerification.create
             db_ctx
             message_language
@@ -228,10 +230,12 @@ let request_reset_password_post req =
             (lastname user)
             (id user)
         in
-        let open Email in
-        let%lwt token = renew_token db_ctx email_address in
-        let%lwt msg = make_message token in
-        Lwt.return (Ok msg)
+        (* The verification link only works with a pending verification row
+           for this address, so replace it with one for the renewed token. *)
+        let verification_row =
+          Email.Created (email_address, token, id user) |> Pool_event.email_verification
+        in
+        Lwt.return_ok (msg, [ verification_row ])
       in
       let make_message = function
         | None -> verification_message ()
@@ -241,11 +245,8 @@ let request_reset_password_post req =
       let%lwt user = context_user_of_user db_ctx user in
       match user with
       | Guest -> Lwt_result.fail Pool_message.(Error.NotFound Field.User)
-      | Admin admin ->
-        (match admin.Admin.email_verified with
-         | None -> verification_message ()
-         | Some _ -> reset_message ())
-      | Contact { Contact.email_verified; _ } -> make_message email_verified
+      | Admin { Admin.email_verified; _ } | Contact { Contact.email_verified; _ } ->
+        make_message email_verified
     in
     let handle db_ctx =
       match user with
@@ -265,7 +266,8 @@ let request_reset_password_post req =
                CCOption.value ~default:context.Pool_context.language language)
         in
         make_message db_ctx message_language user
-        >== handle ~tags
+        >== (fun (msg, verification_events) ->
+        handle ~tags msg |> CCResult.map (CCList.append verification_events))
         |>> Pool_event.handle_events ~tags db_ctx context.Pool_context.user
     in
     let redirect () =

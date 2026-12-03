@@ -80,11 +80,6 @@ let user_id : type state. state t -> Pool_user.Id.t = function
   | Unverified { user; _ } | Verified { user; _ } -> user.User.id
 ;;
 
-let user_is_confirmed : type state. state t -> bool = function
-  | Unverified { user; _ } | Verified { user; _ } ->
-    user.Pool_user.confirmed |> Pool_user.Confirmed.value
-;;
-
 let address : type state. state t -> User.EmailAddress.t = function
   | Unverified { address; _ } | Verified { address; _ } -> address
 ;;

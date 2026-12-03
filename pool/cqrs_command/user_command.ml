@@ -108,6 +108,52 @@ end = struct
   ;;
 end
 
+module ConfirmEmail : sig
+  type t = Email.unverified Email.t
+
+  type outcome =
+    | Verified
+    | Updated
+  [@@deriving eq, show]
+
+  val handle
+    :  ?tags:Logs.Tag.set
+    -> ?signup_code:Signup_code.Code.t
+    -> ?signup_webhook:Signup_code.Webhook.t
+    -> user
+    -> t
+    -> (Pool_event.t list * outcome, Pool_message.Error.t) result
+end = struct
+  type t = Email.unverified Email.t
+
+  type outcome =
+    | Verified
+    | Updated
+  [@@deriving eq, show]
+
+  let handle ?tags ?signup_code ?signup_webhook user email =
+    let current_address, email_verified =
+      match user with
+      | Contact contact -> Contact.email_address contact, contact.Contact.email_verified
+      | Admin admin -> Admin.email_address admin, admin.Admin.email_verified
+    in
+    (* user_users stores the address lowercased, the pending verification row
+       keeps the casing of the submitted form. *)
+    let normalize address =
+      Pool_user.EmailAddress.value address |> CCString.lowercase_ascii
+    in
+    let is_email_change =
+      not (CCString.equal (normalize current_address) (normalize (Email.address email)))
+    in
+    match is_email_change, email_verified with
+    | false, None ->
+      VerifyEmail.handle ?tags ?signup_code ?signup_webhook user email
+      |> CCResult.map (fun events -> events, Verified)
+    | true, _ | false, Some _ ->
+      UpdateEmail.handle ?tags user email |> CCResult.map (fun events -> events, Updated)
+  ;;
+end
+
 module UpdatePassword : sig
   type t =
     { current_password : Pool_user.Password.Plain.t
