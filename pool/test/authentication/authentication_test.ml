@@ -20,8 +20,8 @@ module Testable = struct
 
   let testable_confirm = Alcotest.(testable pp_confirm_2fa equal_confirm_2fa)
 
-  let check test msg expected generated =
-    Alcotest.(check (result test Test_utils.error) msg expected generated)
+  let check ok_testable msg expected generated =
+    Alcotest.(check (result ok_testable Test_utils.error) msg expected generated)
   ;;
 end
 
