@@ -329,6 +329,10 @@ let suite =
               `Slow
               enroll_from_main_without_permission_preserves_follow_up_session
           ; test_case
+              "hide closed ignores canceled follow-ups"
+              `Slow
+              hide_closed_ignores_canceled_follow_ups
+          ; test_case
               "send session reminders with default lead times"
               `Slow
               send_session_reminders_with_default_leat_time

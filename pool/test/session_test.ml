@@ -1658,6 +1658,82 @@ let close_session_check_contact_figures _ () =
   Lwt.return_unit
 ;;
 
+let hide_closed_ignores_canceled_follow_ups _ () =
+  let open Integration_utils in
+  let open Test_utils in
+  Test_utils.Data.connection
+  @@ fun db_ctx ->
+  let%lwt current_user = current_user db_ctx in
+  let%lwt experiment = ExperimentRepo.create ~current_user () in
+  let%lwt parent = SessionRepo.create ~start:(Model.an_hour_ago ()) experiment () in
+  let%lwt () =
+    Session.Closed parent
+    |> Pool_event.session
+    |> Pool_event.handle_event db_ctx current_user
+  in
+  let%lwt canceled_follow_up =
+    SessionRepo.create ~follow_up_to:parent.Session.id experiment ()
+  in
+  let%lwt () =
+    Session.Canceled canceled_follow_up
+    |> Pool_event.session
+    |> Pool_event.handle_event db_ctx current_user
+  in
+  let ids = CCList.map (fun ({ Session.id; _ } : Session.t) -> Session.Id.value id) in
+  let chronological () =
+    Session.query_by_experiment
+      ~query:Session.default_query
+      db_ctx
+      experiment.Experiment.id
+    |> Lwt.map (fun (sessions, _) -> ids sessions |> CCList.sort CCString.compare)
+  in
+  let grouped () =
+    Session.query_grouped_by_experiment
+      ~query:Session.default_query
+      db_ctx
+      experiment.Experiment.id
+    |> Lwt.map (fun (sessions, _) ->
+      CCList.map
+        (fun ((parent : Session.t), follow_ups) ->
+           Session.Id.value parent.Session.id, ids follow_ups)
+        sessions)
+  in
+  let%lwt chronological_sessions = chronological () in
+  let%lwt grouped_sessions = grouped () in
+  let () =
+    Alcotest.(check (list string))
+      "chronological: closed parent with only a canceled follow-up is hidden"
+      []
+      chronological_sessions;
+    Alcotest.(check (list (pair string (list string))))
+      "grouped: closed parent with only a canceled follow-up is hidden"
+      []
+      grouped_sessions
+  in
+  let%lwt open_follow_up =
+    SessionRepo.create
+      ~follow_up_to:parent.Session.id
+      ~start:(Model.in_two_hours ())
+      experiment
+      ()
+  in
+  let parent_id = Session.Id.value parent.Session.id in
+  let open_follow_up_id = Session.Id.value open_follow_up.Session.id in
+  let%lwt chronological_sessions = chronological () in
+  let%lwt grouped_sessions = grouped () in
+  let () =
+    Alcotest.(check (list string))
+      "chronological: closed parent with an open follow-up is shown"
+      ([ parent_id; open_follow_up_id ] |> CCList.sort CCString.compare)
+      chronological_sessions;
+    Alcotest.(check (list string))
+      "grouped: closed parent with an open follow-up is shown"
+      [ parent_id ]
+      (CCList.map fst grouped_sessions)
+  in
+  Lwt.return_unit
+;;
+
 let send_session_reminders_with_default_leat_time _ () =
   let open Utils.Lwt_result.Infix in
   let open Integration_utils in

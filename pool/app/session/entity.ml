@@ -662,7 +662,9 @@ let column_closed =
         (pool_sessions.closed_at IS NULL OR EXISTS (
           SELECT TRUE
           FROM pool_sessions AS s
-          WHERE pool_sessions.`uuid` = s.follow_up_to AND s.closed_at IS NULL
+          WHERE pool_sessions.`uuid` = s.follow_up_to
+            AND s.closed_at IS NULL
+            AND s.canceled_at IS NULL
         ))
       |sql}
     )
