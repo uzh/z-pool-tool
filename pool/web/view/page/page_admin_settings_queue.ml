@@ -104,25 +104,35 @@ let queue_instance_detail language ?text_message_dlr instance =
   in
   let queue_instance_detail =
     let open Pool_queue in
-    (( Field.Status
-     , strong
-         [ instance
-           |> Instance.status
-           |> Pool_queue.Status.show
-           |> CCString.capitalize_ascii
-           |> txt
-         ] )
-     :: job_detail)
-    @ [ Field.Tries, instance |> Instance.tries |> CCInt.to_string |> txt
-      ; Field.MaxTries, instance |> Instance.max_tries |> CCInt.to_string |> txt
-      ; ( Field.LastErrorAt
-        , instance
-          |> Instance.last_error_at
-          |> CCOption.map_or ~default formatted_date_time
-          |> txt )
-      ; Field.LastError, instance |> Instance.last_error |> CCOption.value ~default |> txt
-      ; Field.NextRunAt, instance |> Instance.run_at |> formatted_date_time |> txt
-      ]
+    ((( Field.Status
+      , strong
+          [ instance
+            |> Instance.status
+            |> Pool_queue.Status.show
+            |> CCString.capitalize_ascii
+            |> txt
+          ] )
+      :: job_detail)
+     @ [ Field.Tries, instance |> Instance.tries |> CCInt.to_string |> txt
+       ; Field.MaxTries, instance |> Instance.max_tries |> CCInt.to_string |> txt
+       ; ( Field.LastErrorAt
+         , instance
+           |> Instance.last_error_at
+           |> CCOption.map_or ~default formatted_date_time
+           |> txt )
+       ; ( Field.LastError
+         , instance |> Instance.last_error |> CCOption.value ~default |> txt )
+       ; Field.CreatedAt, instance |> Instance.persisted_at |> formatted_date_time |> txt
+       ; ( Field.HandledAt
+         , instance
+           |> Instance.handled_at
+           |> CCOption.map_or ~default formatted_date_time
+           |> txt )
+       ]
+     @
+     if Instance.is_pending instance
+     then [ Field.NextRunAt, instance |> Instance.run_at |> formatted_date_time |> txt ]
+     else [])
     |> vertical_table
   in
   let dlr_html =

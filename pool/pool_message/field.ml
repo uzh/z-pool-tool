@@ -140,6 +140,7 @@ type t =
   | GtxApiKey [@name "gtx_api_key"] [@printer go "gtx_api_key"]
   | GtxConfig [@name "gtx_config"] [@printer go "gtx_config"]
   | GtxSender [@name "gtx_sender"] [@printer go "gtx_sender"]
+  | HandledAt [@name "handled_at"] [@printer go "handled_at"]
   | HideCanceled [@name "hide_canceled"] [@printer go "hide_canceled"]
   | HideClosed [@name "hide_closed"] [@printer go "hide_closed"]
   | HideIgnored [@name "hide_ignored"] [@printer go "hide_ignored"]

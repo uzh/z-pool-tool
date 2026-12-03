@@ -23,6 +23,13 @@ include Repo.MakeColumns (struct
     let name = None
   end)
 
+module HistoryQuery = struct
+  let default_query = history_default_query
+  let filterable_by = history_filterable_by
+  let searchable_by = searchable_by
+  let sortable_by = sortable_by
+end
+
 let find = Repo.find
 let find_by = Repo.find_by
 let count_workable = Repo.count_workable

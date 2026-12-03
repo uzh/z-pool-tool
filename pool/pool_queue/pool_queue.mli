@@ -54,6 +54,8 @@ module Instance : sig
   val tries : t -> int
   val max_tries : t -> int
   val run_at : t -> Ptime.t
+  val persisted_at : t -> Ptime.t
+  val handled_at : t -> Ptime.t option
   val clone_of : t -> Id.t option
   val message_template : t -> Pool_common.MessageTemplateLabel.t option
   val input : t -> string
@@ -202,6 +204,13 @@ val count_all_workable : _ Database.ctx -> (int, Pool_message.Error.t) result Lw
 val count_recently_failed : JobName.t -> _ Database.ctx -> int Lwt.t
 
 include Repo.ColumnsSig
+
+module HistoryQuery : sig
+  val default_query : Query.t
+  val filterable_by : Query.Filter.Condition.Human.t list option
+  val searchable_by : Query.Column.t list
+  val sortable_by : Query.Column.t list
+end
 
 type job_ctx =
   | Create of History.item list

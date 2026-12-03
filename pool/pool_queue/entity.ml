@@ -61,9 +61,9 @@ type run_at =
 module RunAt = struct
   include Pool_model.Base.Ptime
 
-  let of_run_at =
+  let of_run_at run_at =
     let now = Utils.Ptime.now () in
-    function
+    match run_at with
     | Delay delay ->
       Ptime.add_span now delay |> CCOption.get_exn_or "Could not add delay for job."
     | Now -> now
@@ -106,7 +106,7 @@ module Instance = struct
 
   let should_run ?(is_polled = false) ({ tries; max_tries; run_at; polled_at; _ } as job) =
     let has_tries_left = tries < max_tries in
-    let is_after_delay = Utils.Ptime.now () |> Ptime.is_later ~than:run_at in
+    let is_after_delay = not (Utils.Ptime.now () |> Ptime.is_earlier ~than:run_at) in
     let is_pending = is_pending job in
     is_pending
     && has_tries_left
@@ -164,12 +164,11 @@ module Instance = struct
   (* Release the job, otherwise it stays invisible to the polling until the stale
      reset picks it up *)
   let retry (retry_delay : Ptime.Span.t) (job : t) =
-    let run_at =
-      match Ptime.add_span job.run_at retry_delay with
-      | Some date -> date
-      | None -> failwith "Can not determine next run date of job"
-    in
-    { job with run_at; polled_at = None; handled_at = None }
+    { job with
+      run_at = RunAt.of_run_at (Delay retry_delay)
+    ; polled_at = None
+    ; handled_at = None
+    }
   ;;
 
   let increment_tries ({ tries; _ } as job) = { job with tries = tries + 1 }

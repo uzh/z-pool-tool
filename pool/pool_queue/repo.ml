@@ -448,6 +448,8 @@ module type ColumnsSig = sig
   val column_error : Query.Column.t
   val column_error_at : Query.Column.t
   val column_run_at : Query.Column.t
+  val column_persisted_at : Query.Column.t
+  val column_handled_at : Query.Column.t
   val column_input : Query.Column.t
   val job_name_filter : Query.Filter.Condition.Human.t
   val job_status_filter : ?history:bool -> unit -> Query.Filter.Condition.Human.t
@@ -458,6 +460,7 @@ module type ColumnsSig = sig
   val history_filterable_by : Query.Filter.Condition.Human.t list option
   val default_sort : Query.Sort.t
   val default_query : Query.t
+  val history_default_query : Query.t
 end
 
 module MakeColumns (Table : sig
@@ -474,6 +477,8 @@ module MakeColumns (Table : sig
   let column_error = (LastError, concat "last_error") |> create
   let column_error_at = (LastErrorAt, concat "last_error_at") |> create
   let column_run_at = (NextRunAt, concat "run_at") |> create
+  let column_persisted_at = (CreatedAt, concat "persisted_at") |> create
+  let column_handled_at = (HandledAt, concat "handled_at") |> create
   let column_input = (Input, concat "input") |> create
 
   open Entity
@@ -494,7 +499,14 @@ module MakeColumns (Table : sig
   let searchable_by = [ column_input ]
 
   let sortable_by =
-    [ column_job_name; column_job_status; column_error; column_error_at; column_run_at ]
+    [ column_job_name
+    ; column_job_status
+    ; column_error
+    ; column_error_at
+    ; column_run_at
+    ; column_persisted_at
+    ; column_handled_at
+    ]
   ;;
 
   let filterable_by = Some [ job_name_filter; job_status_filter () ]
@@ -502,4 +514,10 @@ module MakeColumns (Table : sig
   let current_filterable_by = Some [ job_name_filter ]
   let default_sort = Query.Sort.{ column = column_run_at; order = SortOrder.Descending }
   let default_query = Query.create ~sort:default_sort ()
+
+  let history_default_query =
+    Query.create
+      ~sort:Query.Sort.{ column = column_handled_at; order = SortOrder.Descending }
+      ()
+  ;;
 end
