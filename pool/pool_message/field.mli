@@ -117,6 +117,7 @@ type t =
   | GtxApiKey
   | GtxConfig
   | GtxSender
+  | HandledAt
   | HideCanceled
   | HideClosed
   | HideIgnored

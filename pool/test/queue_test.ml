@@ -65,6 +65,38 @@ let create_text_message_dlr () =
   Test_utils.check_result expected events
 ;;
 
+let run_at_is_set_on_creation () =
+  let open Pool_queue in
+  let before = Ptime_clock.now () in
+  let instance = Instance.create Database.Pool.Root.label JobName.SendEmail "{}" in
+  let () =
+    Alcotest.(
+      check
+        bool
+        "run_at is not earlier than the creation"
+        false
+        (Ptime.is_earlier (Instance.run_at instance) ~than:before))
+  in
+  let retry_delay = Ptime.Span.of_int_s 60 in
+  let overdue =
+    Instance.create
+      ~run_at:(Delay (Ptime.Span.of_int_s (-3600)))
+      Database.Pool.Root.label
+      JobName.SendEmail
+      "{}"
+  in
+  let before_failure = Ptime_clock.now () in
+  let failed = Instance.fail retry_delay overdue Pool_message.Error.(NotHandled "test") in
+  Alcotest.(
+    check
+      bool
+      "retry delay counts from the failure, not from the previous run_at"
+      false
+      (Ptime.is_earlier
+         (Instance.run_at failed)
+         ~than:(Ptime.add_span before_failure retry_delay |> CCOption.get_exn_or "")))
+;;
+
 let retry_releases_polled_job () =
   let open Pool_queue in
   let instance =

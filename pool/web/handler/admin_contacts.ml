@@ -433,7 +433,7 @@ let message_history req =
   let queue_table = `History in
   let contact_id = contact_id req in
   Response.Htmx.index_handler
-    ~query:(module Pool_queue)
+    ~query:(module Pool_queue.HistoryQuery)
     ~create_layout:General.create_tenant_layout
     req
   @@ fun context query ->

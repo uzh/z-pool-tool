@@ -6,7 +6,7 @@ module Field = Pool_message.Field
 let formatted_date_time = Pool_model.Time.formatted_date_time
 let path = Contact.id %> Contact.Id.value %> Format.asprintf "/admin/contacts/%s"
 
-let data_table_head language =
+let data_table_head language queue_table =
   let open Pool_queue in
   let field_to_string field =
     Pool_common.Utils.field_to_string_capitalized language field |> txt
@@ -16,8 +16,13 @@ let data_table_head language =
   let status = `column column_job_status in
   let recipient = `custom (field_to_string Field.Recipient) in
   let last_error_at = `column column_error_at in
-  let run_at = `column column_run_at in
-  [ name; status; message_template; recipient; last_error_at; run_at; `empty ]
+  let created_at = `column column_persisted_at in
+  let time =
+    match queue_table with
+    | `Current -> `column column_run_at
+    | `History -> `column column_handled_at
+  in
+  [ name; status; message_template; recipient; last_error_at; created_at; time; `empty ]
 ;;
 
 let list Pool_context.{ language; _ } queue_table url (queued_jobs, query) =
@@ -35,8 +40,8 @@ let list Pool_context.{ language; _ } queue_table url (queued_jobs, query) =
       query
       language
   in
-  let cols = data_table_head language in
-  let th_class = [ "w-2"; "w-2"; "w-3"; "w-3"; "w-2"; "w-2" ] in
+  let cols = data_table_head language queue_table in
+  let th_class = [ "w-2"; "w-1"; "w-2"; "w-3"; "w-2"; "w-1"; "w-1" ] in
   let row instance =
     let recipient =
       match instance |> Instance.name with
@@ -68,7 +73,15 @@ let list Pool_context.{ language; _ } queue_table url (queued_jobs, query) =
         |> Instance.last_error_at
         |> CCOption.map_or ~default:(txt "") formatted_date_time
       , Some Field.LastErrorAt )
-    ; instance |> Instance.run_at |> formatted_date_time, Some Field.NextRunAt
+    ; instance |> Instance.persisted_at |> formatted_date_time, Some Field.CreatedAt
+    ; (match queue_table with
+       | `Current ->
+         instance |> Instance.run_at |> formatted_date_time, Some Field.NextRunAt
+       | `History ->
+         ( instance
+           |> Instance.handled_at
+           |> CCOption.map_or ~default:(txt "") formatted_date_time
+         , Some Field.HandledAt ))
     ; ( Http_utils.Url.Admin.Settings.queue_path ~id:(Instance.id instance) ()
         |> Component.Input.link_as_button ~icon:Component.Icon.Eye
       , None )

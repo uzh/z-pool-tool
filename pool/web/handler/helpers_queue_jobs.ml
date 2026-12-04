@@ -1,8 +1,13 @@
 let htmx_handler queue_table req =
+  let query : (module Http_utils.Queryable.Queryable) =
+    match queue_table with
+    | `Current -> (module Pool_queue)
+    | `History -> (module Pool_queue.HistoryQuery)
+  in
   Http_response.Htmx.index_handler
     ~active_navigation:(Http_utils.Url.Admin.Settings.queue_list_path `Current)
     ~create_layout:General.create_tenant_layout
-    ~query:(module Pool_queue)
+    ~query
     req
   @@ fun context query ->
   let%lwt queue =

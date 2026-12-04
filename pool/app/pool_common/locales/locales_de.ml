@@ -128,6 +128,7 @@ let rec field_to_string =
   | GtxApiKey -> "GTX Api Key"
   | GtxConfig -> "GTX Konfiguration"
   | GtxSender -> "GTX Absender"
+  | HandledAt -> "Verarbeitet am"
   | HideCanceled -> "Abgesagte ausblenden"
   | HideClosed -> "Geschlossene ausblenden"
   | HideIgnored -> "Ignorierte ausblenden"

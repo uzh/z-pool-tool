@@ -128,6 +128,7 @@ let rec field_to_string =
   | GtxApiKey -> "GTX Api Key"
   | GtxConfig -> "GTX configuration"
   | GtxSender -> "GTX sender"
+  | HandledAt -> "handled at"
   | HideCanceled -> "Hide canceled"
   | HideClosed -> "Hide closed"
   | HideIgnored -> "Hide ignored"

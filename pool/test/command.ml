@@ -641,6 +641,7 @@ let () =
       , Queue_test.
           [ test_case "create delivery report" `Quick create_text_message_dlr
           ; test_case "retry releases polled job" `Quick retry_releases_polled_job
+          ; test_case "run at is set on creation" `Quick run_at_is_set_on_creation
           ] )
     ; ( "system settings"
       , [ test_case "update page scripts" `Quick Tenant_settings_test.update_page_scripts
