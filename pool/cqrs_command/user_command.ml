@@ -149,7 +149,7 @@ end = struct
     | false, None ->
       VerifyEmail.handle ?tags ?signup_code ?signup_webhook user email
       |> CCResult.map (fun events -> events, Verified)
-    | true, _ | false, Some _ ->
+    | false, Some _ | true, _ ->
       UpdateEmail.handle ?tags user email |> CCResult.map (fun events -> events, Updated)
   ;;
 end
