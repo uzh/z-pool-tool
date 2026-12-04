@@ -72,6 +72,22 @@ let () =
             "verify email with signup code webhook"
             `Quick
             Contact_test.verify_email_with_signup_code_webhook
+        ; test_case
+            "confirm email verifies confirmed contact"
+            `Quick
+            Contact_test.confirm_email_verifies_confirmed_contact
+        ; test_case
+            "confirm email verifies mixed-case signup"
+            `Quick
+            Contact_test.confirm_email_verifies_mixed_case_signup
+        ; test_case
+            "confirm email verifies confirmed admin"
+            `Quick
+            Contact_test.confirm_email_verifies_confirmed_admin
+        ; test_case
+            "confirm email updates changed address"
+            `Quick
+            Contact_test.confirm_email_updates_changed_address
         ; test_case "toggle verified" `Quick Contact_test.toggle_verified
         ; test_case
             "accept terms and condition"

@@ -217,37 +217,38 @@ let email_verification req =
       in
       let%lwt admin = Admin.find db_ctx (email |> Email.user_id |> Admin.Id.of_user) in
       let%lwt contact = Contact.find db_ctx (Email.user_id email |> Contact.Id.of_user) in
-      let verify_email ?signup_code ?signup_webhook user =
-        VerifyEmail.(handle ~tags ?signup_code ?signup_webhook user email)
+      let confirm_email ?signup_webhook user =
+        ConfirmEmail.handle ~tags ?signup_code ?signup_webhook user email
         |> Lwt_result.lift
       in
-      let update_email user = UpdateEmail.(handle ~tags user email) |> Lwt_result.lift in
-      match email |> Email.user_is_confirmed, contact, admin with
-      | false, Ok contact, _ ->
-        verify_email ?signup_code ?signup_webhook (Contact contact) >|+ fun e -> e, false
-      | true, Ok contact, _ -> update_email (Contact contact) >|+ fun e -> e, false
-      | false, Error _, Ok admin ->
-        let* verify_events = verify_email (Admin admin) in
-        let tenant = Pool_context.Tenant.get_tenant_exn req in
-        let%lwt pw_reset_result =
-          Message_template.PasswordReset.create
-            db_ctx
-            language
-            (Message_template.Tenant tenant)
-            (Admin.user admin)
-        in
-        let pw_reset_events =
-          match pw_reset_result with
-          | Ok pw_reset_email -> [ Email.sent pw_reset_email |> Pool_event.email ]
-          | Error err ->
-            let (_ : Pool_message.Error.t) =
-              Pool_common.Utils.with_log_error ~src ~tags err
-            in
-            []
-        in
-        Lwt_result.return (verify_events @ pw_reset_events, true)
-      | true, _, Ok admin -> update_email (Admin admin) >|+ fun e -> e, false
-      | true, Error _, Error _ | false, Error _, Error _ ->
+      match contact, admin with
+      | Ok contact, _ ->
+        confirm_email ?signup_webhook (Contact contact) >|+ fun (e, _) -> e, false
+      | Error _, Ok admin ->
+        let* events, outcome = confirm_email (Admin admin) in
+        (match outcome with
+         | ConfirmEmail.Updated -> Lwt_result.return (events, false)
+         | ConfirmEmail.Verified ->
+           let verify_events = events in
+           let tenant = Pool_context.Tenant.get_tenant_exn req in
+           let%lwt pw_reset_result =
+             Message_template.PasswordReset.create
+               db_ctx
+               language
+               (Message_template.Tenant tenant)
+               (Admin.user admin)
+           in
+           let pw_reset_events =
+             match pw_reset_result with
+             | Ok pw_reset_email -> [ Email.sent pw_reset_email |> Pool_event.email ]
+             | Error err ->
+               let (_ : Pool_message.Error.t) =
+                 Pool_common.Utils.with_log_error ~src ~tags err
+               in
+               []
+           in
+           Lwt_result.return (verify_events @ pw_reset_events, true))
+      | Error _, Error _ ->
         Logs.err (fun m ->
           m
             ~tags

@@ -549,6 +549,96 @@ let verify_email_with_signup_code_webhook () =
   check_result expected events
 ;;
 
+let unverified_email_for user address =
+  Email.Unverified
+    { Email.address = address |> Pool_user.EmailAddress.of_string
+    ; user
+    ; token = Pool_token.of_string "testing"
+    ; created_at = Pool_common.CreatedAt.create_now ()
+    ; updated_at = Pool_common.UpdatedAt.create_now ()
+    }
+;;
+
+let check_confirm_email expected generated =
+  let open Cqrs_command.User_command.ConfirmEmail in
+  let outcome = Alcotest.testable pp_outcome equal_outcome in
+  Alcotest.(
+    check
+      (result (pair (list Test_utils.event) outcome) Test_utils.error)
+      "succeeds"
+      expected
+      generated)
+;;
+
+(* Confirmed users with an unverified email used to be treated as an email
+   change, which never set email_verified. *)
+let confirm_email_verifies_confirmed_contact () =
+  let email_address = "john@gmail.com" in
+  let contact = email_address |> contact_info |> create_contact false in
+  let email_unverified = unverified_email_for contact.Contact.user email_address in
+  let open Cqrs_command.User_command in
+  let events = ConfirmEmail.handle (Contact contact) email_unverified in
+  let expected =
+    Ok
+      ( [ Contact.EmailVerified contact |> Pool_event.contact
+        ; Email.EmailVerified email_unverified |> Pool_event.email_verification
+        ]
+      , ConfirmEmail.Verified )
+  in
+  check_confirm_email expected events
+;;
+
+(* Signup keeps the submitted casing in the pending verification row while
+   user_users stores the address lowercased. *)
+let confirm_email_verifies_mixed_case_signup () =
+  let contact = "jane@gmail.com" |> contact_info |> create_contact false in
+  let email_unverified = unverified_email_for contact.Contact.user "Jane@GMAIL.com" in
+  let open Cqrs_command.User_command in
+  let events = ConfirmEmail.handle (Contact contact) email_unverified in
+  let expected =
+    Ok
+      ( [ Contact.EmailVerified contact |> Pool_event.contact
+        ; Email.EmailVerified email_unverified |> Pool_event.email_verification
+        ]
+      , ConfirmEmail.Verified )
+  in
+  check_confirm_email expected events
+;;
+
+let confirm_email_verifies_confirmed_admin () =
+  let user = Test_utils.Model.create_user () in
+  let admin = Admin.create ~email_verified:None user in
+  let email_unverified =
+    unverified_email_for user (Pool_user.EmailAddress.value user.Pool_user.email)
+  in
+  let open Cqrs_command.User_command in
+  let events = ConfirmEmail.handle (Admin admin) email_unverified in
+  let expected =
+    Ok
+      ( [ Admin.EmailVerified admin |> Pool_event.admin
+        ; Email.EmailVerified email_unverified |> Pool_event.email_verification
+        ]
+      , ConfirmEmail.Verified )
+  in
+  check_confirm_email expected events
+;;
+
+let confirm_email_updates_changed_address () =
+  let contact = "john@gmail.com" |> contact_info |> create_contact true in
+  let email_unverified = unverified_email_for contact.Contact.user "jane@gmail.com" in
+  let open Cqrs_command.User_command in
+  let events = ConfirmEmail.handle (Contact contact) email_unverified in
+  let expected =
+    Ok
+      ( [ Contact.EmailUpdated (contact, Email.address email_unverified)
+          |> Pool_event.contact
+        ; Email.EmailVerified email_unverified |> Pool_event.email_verification
+        ]
+      , ConfirmEmail.Updated )
+  in
+  check_confirm_email expected events
+;;
+
 let toggle_verified () =
   let open Contact in
   let create_verified = Pool_user.Verified.create_now in
