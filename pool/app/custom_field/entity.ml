@@ -884,9 +884,9 @@ let published_at = function
   | Text { published_at; _ } -> published_at
 ;;
 
-let set_published_at =
+let set_published_at field =
   let published_at = Some (PublishedAt.create_now ()) in
-  function
+  match field with
   | Boolean m -> Boolean { m with published_at }
   | Date m -> Date { m with published_at }
   | Number m -> Number { m with published_at }
