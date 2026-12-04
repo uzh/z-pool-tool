@@ -1,11 +1,11 @@
-FROM registry.access.redhat.com/ubi9/ubi:9.7
+FROM registry.access.redhat.com/ubi9/ubi:9.9
 
 LABEL org.opencontainers.image.title="OCaml Development Environment (RHEL 9)"
-LABEL org.opencontainers.image.description="OCaml 5.5.2 development environment with opam 2.6.1 installed, based on Red Hat Universal Base Image 9.7 (RHEL 9)"
+LABEL org.opencontainers.image.description="OCaml 5.5.2 development environment with opam 2.6.1 installed, based on Red Hat Universal Base Image 9.9 (RHEL 9)"
 LABEL org.opencontainers.image.source="https://github.com/uzh/z-pool-tool"
 LABEL org.opencontainers.image.url="https://github.com/uzh/z-pool-tool"
 LABEL org.opencontainers.image.documentation="https://github.com/uzh/z-pool-tool/blob/main/README.md"
-LABEL org.opencontainers.image.base.name="registry.access.redhat.com/ubi9/ubi:9.7"
+LABEL org.opencontainers.image.base.name="registry.access.redhat.com/ubi9/ubi:9.9"
 LABEL org.opencontainers.image.base.licenses="GPL-2.0-or-later"
 
 USER root

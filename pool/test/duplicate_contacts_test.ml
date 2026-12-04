@@ -171,12 +171,16 @@ module MergeData = struct
     let firstname = Pool_user.Firstname.(Alcotest.testable pp equal)
     let lastname = Pool_user.Lastname.(Alcotest.testable pp equal)
 
-    let testable_answer (a, b) test =
+    let testable_answer (a, b) value_testable =
       let open Custom_field.Answer in
       let open Alcotest in
       let open CCOption.Infix in
-      check (option test) "equal value" (a >>= value) (b >>= value);
-      check (option test) "equal admin_value" (a >>= admin_value) (b >>= admin_value)
+      check (option value_testable) "equal value" (a >>= value) (b >>= value);
+      check
+        (option value_testable)
+        "equal admin_value"
+        (a >>= admin_value)
+        (b >>= admin_value)
     ;;
   end
 
