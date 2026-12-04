@@ -211,23 +211,21 @@ let poll_n_workable database_label n_instances job_name =
   in
   Database.query database_label (fun connection ->
     let (module Connection : Caqti_lwt.CONNECTION) = connection in
-    let* () = Connection.start () in
     Lwt.catch
       (fun () ->
-         let* instances = Connection.collect_list find_workable_request job_name in
-         let%lwt instances =
-           CCList.map Entity.Instance.poll instances
-           |> Lwt_list.filter_map_s (fun instance ->
-             Connection.exec (update_request (sql_table `Current)) instance
-             ||> function
-             | Ok () -> Some instance
-             | Error _ -> None)
-         in
-         let* () = Connection.commit () in
-         Lwt.return_ok instances)
+         Database.with_transaction connection (fun () ->
+           let* instances = Connection.collect_list find_workable_request job_name in
+           let%lwt instances =
+             CCList.map Entity.Instance.poll instances
+             |> Lwt_list.filter_map_s (fun instance ->
+               Connection.exec (update_request (sql_table `Current)) instance
+               ||> function
+               | Ok () -> Some instance
+               | Error _ -> None)
+           in
+           Lwt.return_ok instances))
       (fun exn ->
          Logs.err (fun m -> m "Couldn't poll jobs: %s" (Printexc.to_string exn));
-         let* () = Connection.rollback () in
          Lwt.return_ok []))
 ;;
 
@@ -360,15 +358,14 @@ let archive { Entity.Instance.id; database_label; _ } =
   let db_ctx = Database.label_ctx database_label in
   Database.query db_ctx (fun connection ->
     let (module Connection : Caqti_lwt.CONNECTION) = connection in
-    let* () = Connection.start () in
     Lwt.catch
       (fun () ->
-         let* () = Connection.exec archive_insert_request id in
-         let* () = Connection.exec delete_request id in
-         Connection.commit ())
+         Database.with_transaction connection (fun () ->
+           let* () = Connection.exec archive_insert_request id in
+           Connection.exec delete_request id))
       (fun exn ->
          Logs.err (fun m -> m "Job archive failed: %s" (Printexc.to_string exn));
-         Connection.rollback ()))
+         Lwt.return_ok ()))
 ;;
 
 let cancel_undeliverable_email_jobs_request =
@@ -424,22 +421,19 @@ let archive_all_processed database_label =
   Database.query database_label (fun connection ->
     let (module Connection : Caqti_lwt.CONNECTION) = connection in
     let* ids = Connection.collect_list find_archivable_request () in
-    let* () = Connection.start () in
     Lwt.catch
       (fun () ->
-         let* () =
+         Database.with_transaction connection (fun () ->
            Lwt_list.map_s
              (fun id ->
                 let* () = Connection.exec archive_insert_request id in
                 Connection.exec delete_request id)
              ids
            ||> CCResult.flatten_l
-           >|+ Utils.flat_unit
-         in
-         Connection.commit ())
+           >|+ Utils.flat_unit))
       (fun exn ->
          Logs.err (fun m -> m "Job archive failed: %s" (Printexc.to_string exn));
-         Connection.rollback ()))
+         Lwt.return_ok ()))
 ;;
 
 module type ColumnsSig = sig

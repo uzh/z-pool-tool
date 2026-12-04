@@ -611,7 +611,7 @@ val group_fields : Group.t list -> t list -> (Group.t * t list) list * t list
 module Guard : sig
   module Target : sig
     val to_authorizable
-      :  ?ctx:(string * string) list
+      :  ?ctx:_ Database.ctx
       -> t
       -> (Guard.Target.t, Pool_message.Error.t) Lwt_result.t
 
@@ -627,7 +627,7 @@ module Guard : sig
   module Group : sig
     module Target : sig
       val to_authorizable
-        :  ?ctx:(string * string) list
+        :  ?ctx:_ Database.ctx
         -> Group.t
         -> (Guard.Target.t, Pool_message.Error.t) Lwt_result.t
 

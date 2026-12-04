@@ -26,26 +26,27 @@ type event =
 let handle_event db_ctx : event -> unit Lwt.t =
   let open Utils.Lwt_result.Infix in
   let tags = Database.Logger.Tags.of_db_ctx db_ctx in
-  let ctx = Database.Label.to_ctx (Database.label_of_ctx db_ctx) in
   function
   | DefaultRestored permissions ->
     let%lwt (_ : (RolePermission.t list, RolePermission.t list) result) =
-      Repo.RolePermission.insert_all ~ctx permissions
+      Repo.RolePermission.insert_all ~ctx:db_ctx permissions
       |> log_role_permission ~decode:[%show: RolePermission.t list] ~tags
     in
     Lwt.return_unit
   | RolePermissionsCleared -> Repo.RolePermission.delete_all db_ctx
-  | RolesGranted actor_roles -> Lwt_list.iter_s (Repo.ActorRole.upsert ~ctx) actor_roles
-  | RolesRevoked actor_roles -> Lwt_list.iter_s (Repo.ActorRole.delete ~ctx) actor_roles
+  | RolesGranted actor_roles ->
+    Lwt_list.iter_s (Repo.ActorRole.upsert ~ctx:db_ctx) actor_roles
+  | RolesRevoked actor_roles ->
+    Lwt_list.iter_s (Repo.ActorRole.delete ~ctx:db_ctx) actor_roles
   | RolePermissionSaved permissions ->
     let%lwt (_ : (RolePermission.t list, RolePermission.t list) result) =
-      Repo.RolePermission.insert_all ~ctx permissions
+      Repo.RolePermission.insert_all ~ctx:db_ctx permissions
       |> log_role_permission ~decode:[%show: RolePermission.t list] ~tags
     in
     Lwt.return_unit
   | RolePermissionDeleted permission ->
     let%lwt (_ : (unit, string) result) =
-      Repo.RolePermission.delete ~ctx permission
+      Repo.RolePermission.delete ~ctx:db_ctx permission
       ||> Pool_common.Utils.with_log_result_error
             ~src
             ~tags
@@ -54,13 +55,13 @@ let handle_event db_ctx : event -> unit Lwt.t =
     Lwt.return_unit
   | ActorPermissionSaved permissions ->
     let%lwt (_ : (ActorPermission.t list, ActorPermission.t list) result) =
-      Repo.ActorPermission.insert_all ~ctx permissions
+      Repo.ActorPermission.insert_all ~ctx:db_ctx permissions
       |> log_role_permission ~decode:[%show: ActorPermission.t list] ~tags
     in
     Lwt.return_unit
   | ActorPermissionDeleted permission ->
     let%lwt (_ : (unit, string) result) =
-      Repo.ActorPermission.delete ~ctx permission
+      Repo.ActorPermission.delete ~ctx:db_ctx permission
       ||> Pool_common.Utils.with_log_result_error
             ~src
             ~tags

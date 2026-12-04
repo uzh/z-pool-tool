@@ -265,14 +265,15 @@ let no_smtp_admin_without_permission_disabled_test _ () =
 let no_smtp_admin_with_permission_allowed_test _ () =
   with_smtp_cleared (fun pool ->
     let open Guard in
-    let ctx = Database.to_ctx pool in
     let open Integration_utils in
     let%lwt admin = AdminRepo.create pool in
     (* Grant Operator role to the admin *)
-    let%lwt actor = Admin.Guard.Actor.to_authorizable ~ctx admin ||> get_or_failwith in
+    let%lwt actor =
+      Admin.Guard.Actor.to_authorizable ~ctx:pool admin ||> get_or_failwith
+    in
     let%lwt () =
       ActorRole.create actor.Actor.uuid `Operator
-      |> Persistence.ActorRole.upsert ~ctx
+      |> Persistence.ActorRole.upsert ~ctx:pool
       ||> CCFun.tap (fun () -> Persistence.Cache.clear ())
     in
     (* Grant Create permission on Smtp to the Operator role *)

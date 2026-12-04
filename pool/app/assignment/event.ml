@@ -30,7 +30,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
   | Created (assignment, session_id) ->
     let open Utils.Lwt_result.Infix in
     let%lwt () = Repo.insert pool session_id assignment in
-    Entity_guard.Target.to_authorizable ~ctx:(Database.to_ctx pool) assignment
+    Entity_guard.Target.to_authorizable ~ctx:pool assignment
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | MarkedAsDeleted assignment ->

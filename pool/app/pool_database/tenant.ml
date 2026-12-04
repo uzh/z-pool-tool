@@ -6,7 +6,10 @@ let src = Logs.Src.create "Database.Pool.Tenant"
 
 module Logs = (val Logs.src_log src : Logs.LOG)
 
-let sort = CCList.stable_sort (fun a b -> CCString.compare (fst a) (fst b))
+let sort =
+  CCList.stable_sort (fun a b ->
+    CCString.compare (Database.Migration.namespace a) (Database.Migration.namespace b))
+;;
 
 let steps =
   let sorted =
@@ -135,21 +138,12 @@ let steps =
   |> Database.Migration.extend_migrations
 ;;
 
+(* A tenant whose migrations are pending or failed gets the maintenance page
+   until they are fixed. *)
 let check_migration_status pool () =
-  let open Utils.Lwt_result.Infix in
   let open Database in
-  let migrations = steps () in
-  transaction_ctx pool
-  @@ fun db_ctx ->
-  let%lwt () =
-    let%lwt up_to_date =
-      Migration.pending_migrations db_ctx ~migrations () ||> CCList.is_empty
-    in
-    Pool.Tenant.update_status
-      (label_of_ctx db_ctx)
-      Status.(if up_to_date then Active else MigrationsPending)
-  in
-  Migration.check_migrations_status db_ctx ~migrations ()
+  let%lwt status = Migration.status ~migrations:(steps ()) (label_ctx pool) () in
+  Pool.Tenant.update_status pool status
 ;;
 
 let report err =

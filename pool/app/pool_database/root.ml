@@ -1,6 +1,9 @@
 open Migrations
 
-let sort = CCList.stable_sort (fun a b -> CCString.compare (fst a) (fst b))
+let sort =
+  CCList.stable_sort (fun a b ->
+    CCString.compare (Database.Migration.namespace a) (Database.Migration.namespace b))
+;;
 
 let steps =
   let sorted =
@@ -51,13 +54,24 @@ let steps =
   |> Database.Migration.extend_migrations
 ;;
 
+(* Every deploy migrates before it starts the application: pending or failed
+   root migrations at startup mean that failed, so don't run on it. *)
 let start () =
   let open Database in
-  let migrations = steps () in
-  transaction_ctx Pool.Root.label
-  @@ fun db_ctx ->
-  let%lwt () = Migration.check_migrations_status db_ctx ~migrations () in
-  Lwt.return_unit
+  match%lwt Migration.status ~migrations:(steps ()) (label_ctx Pool.Root.label) () with
+  | Status.Active -> Lwt.return_unit
+  | Status.(
+      ( ConnectionIssue
+      | Disabled
+      | Maintenance
+      | MigrationsConnectionIssue
+      | MigrationsFailed
+      | MigrationsPending )) as status ->
+    failwith
+      (Format.asprintf
+         "The root database's migrations are not up to date (%s): run 'migrate.root', or \
+          repair the failed migration first"
+         (Status.show status))
 ;;
 
 let stop () = Lwt.return_unit

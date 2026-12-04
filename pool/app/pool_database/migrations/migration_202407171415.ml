@@ -81,10 +81,12 @@ let drop_queue_jobs_table =
     {sql| DROP TABLE IF EXISTS queue_jobs |sql}
 ;;
 
+(* Used to delete the 'queue' row of Sihl's core_migration_state. Veins
+   imports only the namespaces it knows from that table and doesn't create
+   it, so on a new database the table doesn't exist: a no-op keeps the step
+   (and the ids of the steps after it). *)
 let drop_migration_state_from_sihl_queue =
-  Database.Migration.Step.create
-    ~label:"drop migration state of sihl queue"
-    {sql| DELETE FROM core_migration_state WHERE namespace = 'queue' |sql}
+  Database.Migration.Step.create ~label:"drop migration state of sihl queue" "DO 0"
 ;;
 
 let move_where_fragment = "status = 'pending' AND tries != max_tries"
