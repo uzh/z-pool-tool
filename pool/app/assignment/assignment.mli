@@ -211,7 +211,6 @@ val find_external_data_identifiers_by_contact
   -> ExternalDataIdentifier.t list Lwt.t
 
 val expire_time_windows : _ Database.ctx -> unit Lwt.t
-
 val group_by_contact : t list -> (Contact.t * t list) list
 val column_canceled_at : Query.Column.t
 val column_no_show : Query.Column.t

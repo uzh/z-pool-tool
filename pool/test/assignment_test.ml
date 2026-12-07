@@ -989,11 +989,10 @@ let time_window_expiration _ () =
     |> CCOption.get_exn_or "Invalid start"
     |> Session.Start.create
   in
-  let duration =
-    Session.Duration.create Test_utils.Time.hour
-    |> CCResult.get_exn
+  let duration = Session.Duration.create Test_utils.Time.hour |> CCResult.get_exn in
+  let%lwt time_window =
+    Integration_utils.TimeWindowRepo.create start duration experiment ()
   in
-  let%lwt time_window = Integration_utils.TimeWindowRepo.create start duration experiment () in
   let time_window_id = time_window.Time_window.id in
   Test_utils.Data.connection
   @@ fun db_ctx ->
@@ -1021,8 +1020,7 @@ let time_window_expiration _ () =
         None
         assignment.Assignment.no_show;
       Lwt.return_unit
-    | elts ->
-      Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
+    | elts -> Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
   in
   let%lwt () = Assignment.expire_time_windows db_ctx in
   let%lwt assignments = Assignment.find_all_by_session db_ctx time_window_id in
@@ -1037,5 +1035,5 @@ let time_window_expiration _ () =
       (Some (Assignment.NoShow.create true))
       assignment.Assignment.no_show;
     Lwt.return_unit
-  | elts ->
-    Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
+  | elts -> Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
+;;
