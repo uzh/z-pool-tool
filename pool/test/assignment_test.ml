@@ -973,3 +973,67 @@ let has_upcoming_sessions _ () =
   let%lwt () = run_test "Assigned to passt session" ~expected:false in
   Lwt.return_unit
 ;;
+
+let time_window_expiration _ () =
+  let open Utils.Lwt_result.Infix in
+  let survey_url = "https://reynir.dk/survey" in
+  let survey_url =
+    match Experiment.SurveyUrl.create survey_url with
+    | Error e -> Alcotest.failf "Survey url failed validation: %a" Error.pp e
+    | Ok survey_url -> survey_url
+  in
+  let online_experiment = Experiment.OnlineExperiment.create ~survey_url in
+  let%lwt experiment = Integration_utils.ExperimentRepo.create ~online_experiment () in
+  let start =
+    Ptime.sub_span (Ptime_clock.now ()) Test_utils.Time.two_hours
+    |> CCOption.get_exn_or "Invalid start"
+    |> Session.Start.create
+  in
+  let duration = Session.Duration.create Test_utils.Time.hour |> CCResult.get_exn in
+  let%lwt time_window =
+    Integration_utils.TimeWindowRepo.create start duration experiment ()
+  in
+  let time_window_id = time_window.Time_window.id in
+  Test_utils.Data.connection
+  @@ fun db_ctx ->
+  let%lwt current_user =
+    Integration_utils.AdminRepo.create db_ctx ||> Pool_context.admin
+  in
+  let%lwt contact =
+    Integration_utils.ContactRepo.create ~with_terms_accepted:true db_ctx
+  in
+  let%lwt () =
+    Assignment.(Created (create contact, time_window_id))
+    |> Pool_event.assignment
+    |> Pool_event.handle_event db_ctx current_user
+  in
+  let%lwt assignments = Assignment.find_all_by_session db_ctx time_window_id in
+  let%lwt () =
+    match assignments with
+    | [ assignment ] ->
+      Alcotest.(check (option Assignment.Participated.(testable pp equal)))
+        "assignment.participated"
+        None
+        assignment.Assignment.participated;
+      Alcotest.(check (option Assignment.NoShow.(testable pp equal)))
+        "assignment.no_show"
+        None
+        assignment.Assignment.no_show;
+      Lwt.return_unit
+    | elts -> Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
+  in
+  let%lwt () = Assignment.expire_time_windows db_ctx in
+  let%lwt assignments = Assignment.find_all_by_session db_ctx time_window_id in
+  match assignments with
+  | [ assignment ] ->
+    Alcotest.(check (option Assignment.Participated.(testable pp equal)))
+      "assignment.participated"
+      (Some (Assignment.Participated.create false))
+      assignment.Assignment.participated;
+    Alcotest.(check (option Assignment.NoShow.(testable pp equal)))
+      "assignment.no_show"
+      (Some (Assignment.NoShow.create true))
+      assignment.Assignment.no_show;
+    Lwt.return_unit
+  | elts -> Alcotest.failf "Expected exactly one assignment; got %u" (List.length elts)
+;;
