@@ -313,7 +313,10 @@ let suite =
               `Slow
               cancel_assignment_with_follow_ups
           ; test_case "has upcoming sessions" `Slow has_upcoming_sessions
-          ; test_case "no show and participated are set after expire" `Quick time_window_expiration
+          ; test_case
+              "no show and participated are set after expire"
+              `Quick
+              time_window_expiration
           ] )
     ; ( "session"
       , Session_test.

@@ -601,6 +601,7 @@ module Sql = struct
       unit ->. unit
     in
     Database.exec pool request ()
+  ;;
 end
 
 let find = Sql.find
