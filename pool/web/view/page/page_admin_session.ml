@@ -1553,19 +1553,25 @@ module CloseScreen = struct
       | true -> [ a_readonly (); a_onclick "return false;" ]
       | false -> hx_attribs experiment session assignment ~name ~suffix
     in
+    let unchecked_value =
+      match id_value with
+      | true -> []
+      | false -> [ input ~a:[ a_input_type `Hidden; a_name name; a_value "false" ] () ]
+    in
     div
       ~a:[ a_class [ "form-group" ] ]
       [ div
           ~a:[ a_class [ "flexrow"; "justify-center" ] ]
-          [ input
-              ~a:
-                ([ a_input_type `Checkbox; a_name name ]
-                 @ checked
-                 @ classnames
-                 @ attributes
-                 @ value)
-              ()
-          ]
+          (unchecked_value
+           @ [ input
+                 ~a:
+                   ([ a_input_type `Checkbox; a_name name ]
+                    @ checked
+                    @ classnames
+                    @ attributes
+                    @ value)
+                 ()
+             ])
       ]
   ;;
 end
