@@ -261,6 +261,10 @@ let () =
               "close session: decode booleans"
               `Quick
               CloseSession.decode_boolean_fields
+          ; test_case
+              "close session: decode close screen checkbox"
+              `Quick
+              CloseSession.decode_close_screen_checkbox
           ; test_case "close session: handle update" `Quick CloseSession.handle_update
           ] )
     ; ( "invitation"

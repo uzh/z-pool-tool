@@ -742,6 +742,24 @@ module CloseSession = struct
     Alcotest.(check (result testable_update_htmx error) "succeeds") res expected
   ;;
 
+  let decode_close_screen_checkbox () =
+    let open UpdateHtmx in
+    let decode values =
+      [ Field.(show Participated), values ]
+      |> Http_utils.format_htmx_request_boolean_values Field.[ show Participated ]
+      |> decode
+    in
+    let check expected values =
+      Alcotest.(check (result testable_update_htmx error) "succeeds")
+        (decode values)
+        expected
+    in
+    (* checked: hidden "false" + checkbox "on" *)
+    check (Ok (Participated (Assignment.Participated.create true))) [ "false"; "on" ];
+    (* unchecked: only the hidden "false" is sent *)
+    check (Ok (Participated (Assignment.Participated.create false))) [ "false" ]
+  ;;
+
   let handle_update () =
     let open UpdateHtmx in
     let open CCResult.Infix in
