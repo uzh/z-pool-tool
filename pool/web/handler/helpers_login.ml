@@ -178,11 +178,10 @@ let create_2fa_login ?id ?token ?tags req context urlencoded =
 
 let admin_has_smtp_permission db_ctx (user : Pool_user.t) =
   let open Utils.Lwt_result.Infix in
-  let ctx = Database.to_ctx db_ctx in
   let%lwt result =
     user.Pool_user.id
     |> Admin.(Id.of_user %> find db_ctx)
-    >>= Admin.Guard.Actor.to_authorizable ~ctx
+    >>= Admin.Guard.Actor.to_authorizable ~ctx:db_ctx
     >>= Guard.Persistence.validate db_ctx Cqrs_command.Smtp_command.Create.effects
   in
   Lwt.return (CCResult.is_ok result)

@@ -58,8 +58,7 @@ let validate_web_access_request_dependent ?any_id effects req =
   match user with
   | Guest | Contact _ -> Lwt.return_error access_denied_err
   | Admin admin ->
-    let ctx = Database.to_ctx db_ctx in
-    let* auth = Admin.Guard.Actor.to_authorizable ~ctx admin in
+    let* auth = Admin.Guard.Actor.to_authorizable ~ctx:db_ctx admin in
     let* effects = effects req in
     let tags = Logger.Tags.context context in
     let () = debug_log ~tags auth effects in
@@ -74,8 +73,7 @@ let validate_api_access_request_dependent ?any_id effects req =
   @@ fun db_ctx ->
   Lwt_result.map_error (access_denied db_ctx)
   @@
-  let ctx = Database.to_ctx db_ctx in
-  let* auth = Api_key.Actor.to_authorizable ~ctx api_key in
+  let* auth = Api_key.Actor.to_authorizable ~ctx:db_ctx api_key in
   let* effects = effects req in
   let tags = Pool_context.Logger.Api.Tags.context context in
   let () = debug_log ~tags auth effects in

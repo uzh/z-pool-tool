@@ -1,12 +1,5 @@
 open CCFun
-
-module Dynparam = struct
-  type t = Pack : 'a Caqti_type.t * 'a -> t
-
-  let empty = Pack (Caqti_type.unit, ())
-  let prefix t x (Pack (t', x')) = Pack (Caqti_type.t2 t t', (x, x'))
-  let add t x (Pack (t', x')) = Pack (Caqti_type.t2 t' t, (x', x))
-end
+module Dynparam = Veins.Dynparam
 
 module Url = struct
   include Pool_model.Base.String
@@ -51,7 +44,7 @@ module Status = struct
     let print = Utils.ppx_printer
     let field = Pool_message.Field.Status
 
-    type t =
+    type t = Veins.Status.t =
       | Active [@name "active"] [@printer print "active"]
       | ConnectionIssue [@name "connection_issue"] [@printer print "connection_issue"]
       | Disabled [@name "disabled"] [@printer print "disabled"]
@@ -121,44 +114,39 @@ let pool_size () =
   (Sihl.Configuration.read schema).pool_size |> CCOption.value ~default:10
 ;;
 
-type no_transaction = [ `no_transaction ]
-type transaction = [ `transaction ]
+(* Database contexts are veins contexts (see Veins.Ctx); pool's labels are
+   converted at the boundary. *)
+module After_commit = Veins.Ctx.After_commit
 
-type !_ ctx =
-  | Label :
-      { label : Label.t
-      ; tags : Logs.Tag.set
-      }
-      -> no_transaction ctx
-  | Connection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> no_transaction ctx
-  | TransactionalConnection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> transaction ctx
+type no_transaction = Veins.Ctx.no_transaction
+type transaction = Veins.Ctx.transaction
 
-type _ txn =
+(* Every right pool's and guardian's statements may need. Pool runs all of
+   them as the database owner for now; contexts per application role (query,
+   command, ...) come later. *)
+type grants =
+  [ `Read
+  | `Write
+  | `Schema
+  ]
+
+let owner : grants Veins.Role.t = Veins.Role.owner
+
+type 'a ctx = ('a, grants) Veins.Ctx.t
+
+type 'g any = 'g Veins.Ctx.any = Any : ('maybe_txn, 'g) Veins.Ctx.t -> 'g any
+[@@ocaml.unboxed]
+
+type any_ctx = grants any
+
+type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn
 
-let label_of_ctx (type maybe_transaction) : maybe_transaction ctx -> Label.t = function
-  | Label { label; _ } | Connection { label; _ } | TransactionalConnection { label; _ } ->
-    label
-;;
-
+let to_veins_label label = Label.value label |> Veins.Label.create
+let of_veins_label label = Veins.Label.value label |> Label.of_string
+let label_of_ctx ctx = Veins.Ctx.label ctx |> of_veins_label
 let to_ctx db_ctx = Label.to_ctx (label_of_ctx db_ctx)
-
-let txn_of_ctx (type maybe_transaction) : maybe_transaction ctx -> maybe_transaction txn
-  = function
-  | Label _ -> No
-  | Connection _ -> No
-  | TransactionalConnection _ -> Yes
-;;
+let txn_of_ctx = Veins.Ctx.txn
+let is_transaction = Veins.Ctx.is_transaction
+let after_commit = Veins.Ctx.after_commit

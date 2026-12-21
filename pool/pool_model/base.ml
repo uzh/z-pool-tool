@@ -26,19 +26,12 @@ module Id = struct
   ;;
 
   let sql_select_fragment ~field =
-    [%string
-      {sql|
-        LOWER(CONCAT(
-          SUBSTR(HEX(%{field}), 1, 8), '-',
-          SUBSTR(HEX(%{field}), 9, 4), '-',
-          SUBSTR(HEX(%{field}), 13, 4), '-',
-          SUBSTR(HEX(%{field}), 17, 4), '-',
-          SUBSTR(HEX(%{field}), 21)
-        ))
-    |sql}]
+    " " ^ Veins.Dialect.uuid_select_fragment Veins.Dialect.Mariadb ~field ^ " "
   ;;
 
-  let sql_value_fragment name = [%string {sql| UNHEX(REPLACE(%{name}, '-', '')) |sql}]
+  let sql_value_fragment name =
+    " " ^ Veins.Dialect.uuid_value_fragment Veins.Dialect.Mariadb name ^ " "
+  ;;
 end
 
 module type IdSig = sig

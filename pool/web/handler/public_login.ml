@@ -5,7 +5,6 @@ module Message = HttpUtils.Message
 module Response = Http_response
 
 let src = Logs.Src.create "handler.public.login"
-let to_ctx = Database.to_ctx
 let create_layout req = General.create_tenant_layout req
 
 let increase_sign_in_count ~tags db_ctx user =

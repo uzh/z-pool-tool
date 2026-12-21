@@ -7,6 +7,8 @@
   caqti-driver-mariadb
   lwt
   guardian.backend
+  veins
+  veins.mariadb
   pool.conformist
   pool.message
   pool.model

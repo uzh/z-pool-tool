@@ -98,11 +98,10 @@ let handle_event pool : event -> unit Lwt.t = function
     Email_service.dispatch_all pool jobs
   | SmtpCreated ({ SmtpAuth.Write.id; _ } as created) ->
     let open Utils.Lwt_result.Infix in
-    let ctx = Database.to_ctx pool in
     let%lwt () = Repo.Smtp.insert pool created in
     let%lwt () =
       Repo.Smtp.find pool id
-      >>= Entity_guard.SmtpTarget.to_authorizable ~ctx
+      >>= Entity_guard.SmtpTarget.to_authorizable ~ctx:pool
       ||> get_or_failwith
       ||> fun (_ : Guard.Target.t) -> ()
     in

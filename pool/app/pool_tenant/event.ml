@@ -35,11 +35,10 @@ let handle_event db_ctx : event -> unit Lwt.t =
   | Created (({ Write.id; _ } as tenant), database) ->
     let open Utils.Lwt_result.Infix in
     let open Guard in
-    let ctx = Database.to_ctx db_ctx in
     let%lwt () = Repo.insert Database.(label_ctx Pool.Root.label) (tenant, database) in
     let%lwt () =
       Repo.find db_ctx id
-      >>= Entity_guard.Target.to_authorizable ~ctx
+      >>= Entity_guard.Target.to_authorizable ~ctx:db_ctx
       ||> get_or_failwith
       ||> fun (_ : Target.t) -> ()
     in

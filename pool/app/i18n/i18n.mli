@@ -87,7 +87,7 @@ val privacy_policy_is_set : _ Database.ctx -> Pool_common.Language.t -> bool Lwt
 module Guard : sig
   module Target : sig
     val to_authorizable
-      :  ?ctx:(string * string) list
+      :  ?ctx:_ Database.ctx
       -> t
       -> (Guard.Target.t, Pool_message.Error.t) Lwt_result.t
 

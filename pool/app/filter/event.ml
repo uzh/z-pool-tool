@@ -15,7 +15,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
   | Created t ->
     let open Utils.Lwt_result.Infix in
     let%lwt () = Repo.insert pool t in
-    Entity_guard.Target.to_authorizable ~ctx:(Database.to_ctx pool) t
+    Entity_guard.Target.to_authorizable ~ctx:pool t
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | Deleted t -> Repo.delete pool t.id

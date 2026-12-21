@@ -2,7 +2,7 @@ open CCFun
 include Entity
 include Service
 module Logger = Logger
-module Caqti_encoders = Caqti_encoders
+module Caqti_encoders = Veins.Caqti_encoders
 module Migration = Migration
 module Error = Database_error
 
@@ -15,10 +15,9 @@ let log_start label =
   Logs.info (fun m -> m ~tags:(Logger.Tags.create label) "Start database")
 ;;
 
-let test_connection url =
-  let uri = url |> Url.value |> Uri.of_string in
-  Caqti_lwt_unix.with_connection uri (fun (_ : Caqti_lwt.connection) ->
-    Lwt_result.return ())
+(* Connects once to a URL, without registering a database. *)
+let test_connection url : (unit, Veins.Error.t) Lwt_result.t =
+  Veins.Connection.test (Url.value url |> Veins.Url.create)
 ;;
 
 module Pool = struct
@@ -28,28 +27,13 @@ module Pool = struct
     find_all ?allowed_status ?exclude %> CCList.map Entity.label
   ;;
 
-  let add_guard_pool { Entity.label; url; _ } =
-    Guard.add_pool (Entity.Label.value label) (Entity.Url.value url)
-  ;;
-
-  let add ?required (model : Entity.t) =
-    let status = add ?required model in
-    let () = add_guard_pool model in
-    status
-  ;;
-
-  let drop label =
-    let () = drop label in
-    let%lwt () = Guard.drop_pool (Entity.Label.value label) in
-    Lwt.return_unit
-  ;;
-
+  let drop label = drop label |> Lwt.return
   let connect = connect %> Lwt.return
 
   let create_tested label url =
     match%lwt test_connection url with
     | Ok () -> create label url |> Lwt.return_ok
-    | Error (_ : Caqti_error.load_or_connect) ->
+    | Error (_ : Veins.Error.t) ->
       Lwt_result.fail Pool_message.(Error.Invalid Field.DatabaseUrl)
   ;;
 
@@ -118,13 +102,8 @@ module Pool = struct
       let db_ctx = label_ctx root in
       Repo.find db_ctx database_label
       >|> function
-      | Ok database ->
-        let () = Pool.reset ~required:false database in
-        let%lwt () = Guard.drop_pool (Entity.Label.value database_label) in
-        add_guard_pool database |> Lwt.return
-      | Error _ ->
-        let%lwt () = drop database_label in
-        Guard.drop_pool (Entity.Label.value database_label)
+      | Ok database -> Pool.reset ~required:false database |> Lwt.return
+      | Error _ -> drop database_label
     ;;
 
     let update_status label status =
@@ -137,23 +116,16 @@ module Pool = struct
       let open Utils.Lwt_result.Infix in
       let db_ctx = label_ctx root in
       let* database = Repo.find db_ctx database_label in
-      match%lwt database |> url |> test_connection with
+      match%lwt Db.Pool.test (to_veins_database database) with
       | Ok () -> Lwt.return_ok ()
-      | Error (_ : Caqti_error.load_or_connect) ->
+      | Error (_ : Veins.Error.t) ->
         let%lwt () = update_status (database |> label) Status.ConnectionIssue in
         Lwt_result.fail Pool_message.(Error.SessionTenantNotFound)
     ;;
   end
 
   let initialize ?(clear = false) () =
-    let%lwt () =
-      if clear
-      then (
-        let labels = find_all ~exclude:[] () |> CCList.map Entity.label in
-        let () = Pool.clear () in
-        Lwt_list.iter_s (Entity.Label.value %> Guard.drop_pool) labels)
-      else Lwt.return_unit
-    in
+    let%lwt () = if clear then Pool.clear () |> Lwt.return else Lwt.return_unit in
     let () = Root.add () in
     let%lwt (_ : Label.t list) = Tenant.setup () in
     Lwt.return_unit

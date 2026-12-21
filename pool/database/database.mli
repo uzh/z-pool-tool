@@ -1,42 +1,7 @@
-module Guard : Guardian_backend.Pools.Sig
+module Caqti_encoders = Veins.Caqti_encoders
 
-module Caqti_encoders : sig
-  module Data : sig
-    type _ t =
-      | [] : unit t
-      | ( :: ) : ('a * 'b t) -> ('a * 'b) t
-
-    val make_value : 'a t -> 'a
-  end
-
-  module Schema : sig
-    type _ t =
-      | [] : unit t
-      | ( :: ) : ('a Caqti_type.t * 'b t) -> ('a * 'b) t
-
-    val make_type : 'a t -> 'a Caqti_type.t
-  end
-
-  val custom
-    :  encode:('b -> ('a Data.t, string) result)
-    -> decode:('a -> ('b, string) result)
-    -> 'a Schema.t
-    -> 'b Caqti_type.t
-
-  val custom_ok
-    :  encode:('b -> 'a Data.t)
-    -> decode:('a -> 'b)
-    -> 'a Schema.t
-    -> 'b Caqti_type.t
-end
-
-module Dynparam : sig
-  type t = Pack : 'a Caqti_type.t * 'a -> t
-
-  val empty : t
-  val prefix : 'a Caqti_type.t -> 'a -> t -> t
-  val add : 'a Caqti_type.t -> 'a -> t -> t
-end
+(** Veins' dynamic parameter lists. *)
+module Dynparam = Veins.Dynparam
 
 module Label : sig
   include Pool_model.Base.StringSig
@@ -51,7 +16,7 @@ module Url : sig
 end
 
 module Status : sig
-  type t =
+  type t = Veins.Status.t =
     | Active
     | ConnectionIssue
     | Disabled
@@ -107,60 +72,57 @@ module Repo : sig
   val t : t Caqti_type.t
 end
 
+(** Database contexts are veins contexts ({!Veins.Ctx}): a label (a fresh
+    connection from the pool for every query), a held connection, or a
+    transaction on a held connection. Build them with {!label_ctx},
+    {!connection_ctx} and {!transaction_ctx}. *)
+
+(** Functions registered with {!after_commit} for one transaction. *)
+module After_commit = Veins.Ctx.After_commit
+
 (** Phantom type signaling the connection is not in a transaction *)
-type no_transaction = private [ `no_transaction ]
+type no_transaction = Veins.Ctx.no_transaction
 
 (** Phantom type signaling the connection is in a transaction *)
-type transaction = private [ `transaction ]
+type transaction = Veins.Ctx.transaction
 
-(** ['maybe_transaction ctx] is either a [Label _] where a fresh database
-    connection from the pool is used for each query, a [Connection _] where
-    the same database connection is used for all queries, or
-    [TransactionalConnection _] where a transaction is run the same database
-    connection for all queries. See the constructors {!label_ctx},
-    {!connection_ctx} and {!transaction_ctx}. *)
-type !_ ctx = private
-  | Label :
-      { label : Label.t
-      ; tags : Logs.Tag.set
-      }
-      -> no_transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-  | Connection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> no_transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-  | TransactionalConnection :
-      { connection : Caqti_lwt.connection
-      ; label : Label.t
-      ; tags : Logs.Tag.set
-      ; mutex : Lwt_mutex.t
-      }
-      -> transaction ctx
-  [@ocaml.alert
-    abstract
-      "This type is meant to be abstract, but is not in order to allow unboxing in a \
-       different type."]
-(* NOTE(reynir): the type is exposed as private so that we can add
-   [[@@ocaml.unboxed]] annotation below in [type any_ctx]. If the type is
-   abstract the compiler cannot know that [type _ ctx] does not contain floats
-   (which would prevent unboxing due to flat float array hack). *)
+(** Every right pool's and guardian's statements may need, see
+    {!Veins.Role}. *)
+type grants =
+  [ `Read
+  | `Write
+  | `Schema
+  ]
 
-type _ txn = private
+(** The role pool's contexts run as: the database owner, granting [grants]. *)
+val owner : grants Veins.Role.t
+
+(** A context on pool's role. Veins contexts of every role are
+    [('a, 'g) Veins.Ctx.t]; pool's own helpers take this one. *)
+type 'a ctx = ('a, grants) Veins.Ctx.t
+
+type 'a txn = 'a Veins.Ctx.txn = private
   | Yes : transaction txn
   | No : no_transaction txn (** Runtime witness. See {!txn_of_ctx}. *)
 
-type any_ctx = Any : 'maybe_txn ctx -> any_ctx [@@ocaml.unboxed]
+type 'g any = 'g Veins.Ctx.any = Any : ('maybe_txn, 'g) Veins.Ctx.t -> 'g any
+[@@ocaml.unboxed]
+
+type any_ctx = grants any
+
+(** The veins pool instance pool runs on. Its helpers take
+    [Veins.Request.t] values, which declare the rights a statement needs
+    ({!Veins.Need}); the helpers below ({!exec}, {!find}, …) take plain Caqti
+    requests and declare none. *)
+module Db : Veins.Pools_sig.Sig
+
+(** Guardian's database layer: the same pools as this module. *)
+module Guard : Guardian_backend.Database.Sig with type ('a, 'g) ctx = ('a, 'g) Veins.Ctx.t
+
+(** [after_commit db_ctx f] runs [f] right away unless [db_ctx] is a
+    transaction; then [f] runs once it has committed, and is dropped on
+    rollback. *)
+val after_commit : _ ctx -> (unit -> unit) -> unit
 
 val label_of_ctx : _ ctx -> Label.t
 val to_ctx : _ ctx -> (string * string) list
@@ -201,7 +163,10 @@ val resolve_ctx : ?db_ctx:_ ctx -> Label.t -> any_ctx
 
 module Logger : sig
   module Tags : sig
-    val add_label : string Logs.Tag.def
+    (** The tag of a context's database label: veins' own, so its log lines
+        carry it too. *)
+    val label : Veins.Label.t Logs.Tag.def
+
     val add : Label.t -> Logs.Tag.set -> Logs.Tag.set
     val create : Label.t -> Logs.Tag.set
     val extend : Label.t -> Logs.Tag.set option -> Logs.Tag.set
@@ -220,23 +185,48 @@ val query
   :  _ ctx
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val collect
   :  _ ctx
   -> ('a, 'b, [< `Many | `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b list Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec : _ ctx -> ('a, unit, [< `Zero ]) Caqti_request.t -> 'a -> unit Lwt.t
+
 val find : _ ctx -> ('a, 'b, [< `One ]) Caqti_request.t -> 'a -> 'b Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val find_opt
   :  _ ctx
   -> ('a, 'b, [< `One | `Zero ]) Caqti_request.t
   -> 'a
   -> 'b option Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val populate : _ ctx -> string -> string list -> 'a Caqti_type.t -> 'a list -> unit Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
+
+(** [with_transaction connection f] runs [f] in a transaction on
+    [connection]: commits on [Ok], rolls back on [Error] and on exceptions
+    (re-raised). Use it instead of the driver's [start] / [commit] /
+    [rollback]: caqti-driver-mariadb's [rollback] leaves autocommit off. *)
+val with_transaction
+  :  Caqti_lwt.connection
+  -> (unit -> ('a, Caqti_error.t) Lwt_result.t)
+  -> ('a, Caqti_error.t) Lwt_result.t
 
 val transaction
   :  _ ctx
@@ -244,13 +234,17 @@ val transaction
   -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> ('a, Caqti_error.t) Lwt_result.t)
   -> 'a Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val transaction_iter
   :  _ ctx
-  -> ?setup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
-  -> ?cleanup:(Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> (Caqti_lwt.connection -> (unit, Caqti_error.t) Lwt_result.t) list
   -> unit Lwt.t
+[@@alert
+  unchecked_capabilities
+    "Declares no capabilities: use Database.Db with a Veins.Request.t"]
 
 val exec_query
   :  ('a, unit, [< `Zero ]) Caqti_request.t
@@ -267,125 +261,72 @@ val exclude_ids
 
 val clean_all : _ ctx -> unit Lwt.t
 
+(** Pool's migrations: veins migrations ({!Veins.Migration}) written in
+    MariaDB's SQL, whose steps take the ids derived from their namespace and
+    position, so steps must only ever be appended. *)
 module Migration : sig
-  exception Exception of string
-  exception Dirty_migration
+  type t = Veins.Migration.t
 
   module Step : sig
-    type t =
-      { label : string
-      ; statement : string
-      ; check_fk : bool
-      }
+    type t = Veins.Migration.Step.t
 
-    val equal : t -> t -> bool
-    val pp : Format.formatter -> t -> unit
-    val show : t -> string
+    (** A step of MariaDB SQL. *)
     val create : label:string -> ?check_fk:bool -> string -> t
   end
 
-  type steps = Step.t list
+  (** [empty namespace] is a migration without steps. A namespace starting
+      with the time it was written (YYYYMMDDhhmm) records it as written_at. *)
+  val empty : string -> t
 
-  val equal_steps : steps -> steps -> bool
-  val pp_steps : Format.formatter -> steps -> unit
-  val show_steps : steps -> string
+  val add_step : Step.t -> t -> t
+  val namespace : t -> string
 
-  type t = string * steps
-
-  val equal : t -> t -> bool
-  val show : t -> string
-  val to_sexp : string * steps -> Sexplib0.Sexp.t
-  val pp : Format.formatter -> string * steps -> unit
-  val empty : 'a -> 'a * 'b list
-  val add_step : 'a -> 'b * 'a list -> 'b * 'a list
-
-  (** [register_migration migration] registers a migration [migration] with the
-      migration service so it can be executed with `run_all`. *)
+  (** [register_migration migration] adds a migration of a service, run on
+      the root and every tenant before their own (see {!extend_migrations}). *)
   val register_migration : t -> unit
 
-  (** [execute database_label migrations] runs all migrations [migrations] on the
-      connection pool. *)
+  (** The registered migrations, ordered by namespace, followed by the given
+      ones; none at all, with an error logged, if a namespace repeats. *)
+  val extend_migrations : t list -> unit -> t list
+
+  (** [execute database_label migrations] imports the state of pool's
+      previous engine (core_migration_state) once, then applies the pending
+      steps of [migrations] in the order given (veins' root or tenant set,
+      by the label), after checking they all have SQL for the database's
+      dialect. *)
   val execute : Label.t -> t list -> (unit, Pool_message.Error.t) Lwt_result.t
 
-  (** [run_all database_label ()] runs all migrations that have been registered on the
-      connection pool. *)
-  val run_all : Label.t -> unit -> (unit, Pool_message.Error.t) Lwt_result.t
-
-  (** [migrations_status database_label ?migrations ()] returns a list of migration
-      namespaces and the number of their unapplied migrations.
-
-      By default, the migrations are checked that have been registered when
-      registering the migration service. Custom [migrations] can be provided to
-      override this behaviour. *)
-  val migrations_status
-    :  ?migrations:t list
-    -> _ ctx
-    -> unit
-    -> (string * int option) list Lwt.t
-
-  (** [check_migration_status database_label ?migrations ()] returns a list of migration
-      namespaces and the number of their unapplied migrations.
-
-      It does the same thing as {!migration_status} and additionally interprets
-      whether there are too many, not enough or just the right number of
-      migrations applied. If there are too many or not enough migrations
-      applied, a descriptive warning message is logged. *)
-  val check_migrations_status : ?migrations:t list -> _ ctx -> unit -> unit Lwt.t
-
-  (** [pending_migrations database_label ()] returns a list of migrations that need to be
-      executed in order to have all migrations applied on the connection pool.
-      The returned migration is a tuple [(namespace, number)] where [namespace]
-      is the namespace of the migration and [number] is the number of pending
-      migrations that need to be applied in order to achieve the desired schema
-      version.
-
-      An empty list means that there are no pending migrations and that the
-      database schema is up-to-date. *)
-  val pending_migrations
-    :  ?migrations:t list
-    -> _ ctx
-    -> unit
-    -> (string * int) list Lwt.t
-
-  val start : _ ctx -> unit -> unit Lwt.t
-  val extend_migrations : (string * steps) list -> unit -> (string * steps) list
+  (** Whether the application may run on the database: [Active] (up to date),
+      [MigrationsPending] (run [migrate]), [MigrationsFailed] (veins refuses
+      to migrate: a failed step or SQL missing for the database's dialect,
+      repair it by hand) or [MigrationsConnectionIssue]. Logs the reason.
+      Checks the registered migrations unless [migrations] are given. *)
+  val status : ?migrations:t list -> _ ctx -> unit -> Status.t Lwt.t
 end
 
 module Error : sig
-  (** The failure every database call raises, carrying the label it happened on and
-      the untouched caqti error.
+  (** The failure every database call raises (veins' {!Veins.Error.Failed}),
+      carrying the label, login and role it happened on and the untouched
+      caqti error. Match on {!cause} — mapping [`Unique_violation] onto an
+      "already exists" message, for instance — instead of on rendered error
+      strings. *)
 
-      The old path — [Pools.raise_caqti_error] — raised [Caqti_error.Exn], so code
-      that needed to tell "already exists" from anything else had to match on
-      rendered error strings, and the label was lost. {!cause} exposes caqti's own
-      classification instead.
-
-      Deliberately pure — no Lwt, no pool access — so both {!Pools_new} and
-      {!Database_new} can depend on it. *)
-
-  type failure =
-    { label : Entity.Label.t
+  type failure = Veins.Error.failure =
+    { label : Veins.Label.t
+    ; login : Veins.Login.t
+    ; role : string option
     ; error : Caqti_error.t
     }
 
-  (** Raised by everything that talks to the database. Match on {!cause} — mapping
-      [`Unique_violation] onto an "already exists" message, for instance — instead
-      of on rendered error strings. *)
   exception Failed of failure
 
-  val create : Entity.Label.t -> Caqti_error.t -> failure
+  val create : Label.t -> Caqti_error.t -> failure
 
   (** caqti's classification of a statement the server rejected. [None] for the
-      errors that carry no cause: connecting, encoding, decoding.
-
-      Note that caqti-driver-mariadb 2.3.x reports deadlocks and lock wait timeouts
-      as [`Unspecified__don't_match]; telling those apart would mean reading the
-      errno out of the rendered message, which is not worth it until we see one. *)
+      errors that carry no cause: connecting, encoding, decoding. *)
   val cause : Caqti_error.t -> Caqti_error.cause option
 
-  (** {!cause} for an exception, covering both {!Failed} and [Caqti_error.Exn] —
-      the latter is what the legacy [Pools] entry points raise, so one handler works
-      while both are in use. *)
+  (** {!cause} for an exception, covering both {!Failed} and [Caqti_error.Exn]. *)
   val cause_of_exn : exn -> Caqti_error.cause option
 end
 

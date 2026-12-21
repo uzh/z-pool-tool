@@ -4,6 +4,33 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
 
+### Fixed
+
+- A rolled-back database transaction left its connection with autocommit off, so later
+  statements on that pooled connection ran in a transaction that was never committed
+  (invisible writes, held table locks). This affected the job queue too
+- Job queue transactions are rolled back when a statement fails, not only on exceptions
+
+### Changed
+
+- Migrations run as [veins](https://github.com/uzh/veins) migrations (veins 0.3.1), which
+  track every step by a stable id (derived from its namespace and position) and run the
+  root and tenant migrations in the order of their lists. The step counts of
+  `core_migration_state` are imported once per database, so migrated databases keep
+  their state; the table is no longer updated, so roll forward: an older release would
+  run every migration added since again. A dirty namespace becomes a failed step, which
+  stops the runs until it is repaired by hand
+- Migrations are checked against the database's dialect before anything runs: pool's
+  steps are MariaDB SQL, so migrating a PostgreSQL database fails up front instead of
+  half way
+- The application no longer starts when the root database's migrations are pending or
+  failed (every deploy migrates first, so this means the migration failed). A tenant
+  with failed migrations (dirty, or without SQL for its dialect) gets the status
+  `migrations_failed` instead of `migrations_pending`; both show the maintenance page
+- The database layer runs on [veins](https://github.com/uzh/veins), which the context
+  design of the database refactoring (#647) moved to; guardian runs on the same pools
+  and contexts
+
 ## [0.14.0](https://github.com/uzh/z-pool-tool/tree/0.14.0) - 2026-11-23
 
 ### Added

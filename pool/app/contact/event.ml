@@ -67,8 +67,7 @@ let handle_event ?tags pool : event -> unit Lwt.t =
     let contact = Entity.create ?terms_accepted_at ?language user in
     let%lwt () = Repo.insert pool contact in
     let%lwt (_ : Guard.Target.t) =
-      Entity_guard.Target.to_authorizable ~ctx:(Database.to_ctx pool) contact
-      ||> get_or_failwith
+      Entity_guard.Target.to_authorizable ~ctx:pool contact ||> get_or_failwith
     in
     Lwt.return_unit
   | EmailUpdated (contact, email) ->
