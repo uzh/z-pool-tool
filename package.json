@@ -20,17 +20,21 @@
     "process": "^0.11.10",
     "stream-browserify": "^3.0.0",
     "string_decoder": "^1.4.0",
-    "svgo": "^4.0.2",
+    "svgo": "^4.1.0",
     "vm-browserify": "^1.1.2"
   },
   "dependencies": {
     "@econ/frontend-framework": "^5.4.1",
-    "ckeditor5": "^49.2.0",
+    "ckeditor5": "^49.3.2",
     "flatpickr": "^4.6.13",
-    "fullcalendar": "^7.1.5",
-    "htmx.org": "^2.0.10",
+    "fullcalendar": "^7.2.0",
+    "htmx.org": "^2.0.11",
     "temporal-polyfill": "^1.0.9",
     "tippy.js": "^6.3.7"
+  },
+  "resolutions": {
+    "svgo/css-select": "^7.0.0",
+    "svgo/css-what": "^8.1.0"
   },
   "@parcel/resolver-default": {
     "packageExports": true
