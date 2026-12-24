@@ -13,7 +13,7 @@ depends: [
   "alcotest" {= "1.10.2" & with-test}
   "alcotest-lwt" {= "1.10.2" & with-test}
   "angstrom" {= "0.16.1"}
-  "asn1-combinators" {= "0.3.3"}
+  "asn1-combinators" {= "0.4.1"}
   "astring" {= "0.8.5"}
   "base" {= "v0.17.3"}
   "base-bigarray" {= "base"}
@@ -55,7 +55,7 @@ depends: [
   "containers-data" {= "3.18"}
   "cppo" {= "1.8.0"}
   "crunch" {= "4.1.0" & with-doc}
-  "csexp" {= "1.5.2"}
+  "csexp" {= "1.6.0"}
   "cstruct" {= "6.3.0"}
   "ctypes" {= "0.24.0"}
   "digestif" {= "1.4.2"}
@@ -100,7 +100,7 @@ depends: [
   "logs" {= "0.10.0"}
   "lru" {= "0.3.1"}
   "lsp" {= "1.28.1" & with-dev-setup}
-  "lwt" {= "6.1.3"}
+  "lwt" {= "6.1.4"}
   "lwt-dllist" {= "1.1.0"}
   "lwt_ppx" {= "6.1.0"}
   "lwt_ssl" {= "1.2.0"}
@@ -141,8 +141,8 @@ depends: [
   "ocp-indent" {= "1.10.0" & with-test}
   "ocplib-endian" {= "1.2"}
   "octavius" {= "1.2.2"}
-  "odoc" {= "3.2.2" & with-doc}
-  "odoc-parser" {= "3.2.2" & with-doc}
+  "odoc" {= "3.3.0" & with-doc}
+  "odoc-parser" {= "3.3.0" & with-doc}
   "ohex" {= "0.2.0"}
   "opium" {= "0.20.0-master+da1b22e"}
   "ordering" {= "3.25.0"}
@@ -185,9 +185,9 @@ depends: [
   "seq" {= "base"}
   "sexplib" {= "v0.17.0"}
   "sexplib0" {= "v0.17.0"}
-  "sihl" {= "4.0.1"}
-  "sihl-email" {= "4.0.1"}
-  "sihl-storage" {= "4.0.1"}
+  "sihl" {= "4.1.1"}
+  "sihl-email" {= "4.1.1"}
+  "sihl-storage" {= "4.1.1"}
   "spawn" {= "v0.17.0" & with-dev-setup}
   "ssl" {= "0.8.1"}
   "stdio" {= "v0.17.0"}
@@ -213,7 +213,7 @@ depends: [
   "uutf" {= "1.0.4"}
   "uuuu" {= "0.4.0"}
   "variantslib" {= "v0.17.0"}
-  "x509" {= "1.2.0"}
+  "x509" {= "1.2.1"}
   "xdg" {= "3.25.0" & with-dev-setup}
   "yojson" {= "3.0.0"}
   "yuscii" {= "0.3.0"}
@@ -241,28 +241,16 @@ pin-depends: [
     "git+https://github.com/oxidizing/conformist.git#aa7b95d1f39215cdaab8cf96d765d63e41d5f8a6"
   ]
   ["guardian.0.5.0" "git+https://github.com/uzh/guardian.git#0.5.0"]
+  ["letters.0.4.2" "git+https://github.com/uzh/letters.git#0.4.2"]
   [
-    "letters.0.4.2"
-    "git+https://github.com/uzh/letters.git#0.4.2"
-  ]
-  [
-    "opium.0.20.0-master+da1b22e"
-    "git+https://github.com/rgrinberg/opium.git#da1b22e2ee31889fea68a943b4a6358a633df0c6"
-  ]
-  [
-    "rock.0.20.0-master+da1b22e"
-    "git+https://github.com/rgrinberg/opium.git#da1b22e2ee31889fea68a943b4a6358a633df0c6"
-  ]
-  [
-  "sihl.4.0.1"
-  "git+https://github.com/uzh/sihl.git#4.0.1"
+  "opium.0.20.0-master+da1b22e"
+  "git+https://github.com/rgrinberg/opium.git#da1b22e2ee31889fea68a943b4a6358a633df0c6"
 ]
   [
-  "sihl-email.4.0.1"
-  "git+https://github.com/uzh/sihl.git#4.0.1"
+  "rock.0.20.0-master+da1b22e"
+  "git+https://github.com/rgrinberg/opium.git#da1b22e2ee31889fea68a943b4a6358a633df0c6"
 ]
-  [
-  "sihl-storage.4.0.1"
-  "git+https://github.com/uzh/sihl.git#4.0.1"
-]
+  ["sihl.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
+  ["sihl-email.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
+  ["sihl-storage.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
 ]
