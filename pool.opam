@@ -56,9 +56,9 @@ build: [
 dev-repo: "git+https://github.com/uzh/z-pool-tool.git"
 pin-depends: [
     # pin Sihl repos to ensure edge is available
-    ["sihl.4.0.1" "git+https://github.com/uzh/sihl.git#4.0.1"]
-    ["sihl-email.4.0.1" "git+https://github.com/uzh/sihl.git#4.0.1"]
-    ["sihl-storage.4.0.1" "git+https://github.com/uzh/sihl.git#4.0.1"]
+    ["sihl.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
+    ["sihl-email.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
+    ["sihl-storage.4.1.1" "git+https://github.com/uzh/sihl.git#4.1.1"]
 
     ["conformist.0.8.1-master+aa7b95d" "git+https://github.com/oxidizing/conformist.git#aa7b95d1f39215cdaab8cf96d765d63e41d5f8a6"]
 
