@@ -2,7 +2,9 @@
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project adheres to [Semantic Versioning](http://semver.org/).
 
-## [unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
+## [Unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
+
+## [0.14.1](https://github.com/uzh/z-pool-tool/tree/0.14.1) - 2026-12-28
 
 ### Fixed
 
