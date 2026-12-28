@@ -213,7 +213,7 @@ depends: [
   "uutf" {= "1.0.4"}
   "uuuu" {= "0.4.0"}
   "variantslib" {= "v0.17.0"}
-  "x509" {= "1.2.1"}
+  "x509" {= "1.3.0"}
   "xdg" {= "3.25.0" & with-dev-setup}
   "yojson" {= "3.0.0"}
   "yuscii" {= "0.3.0"}

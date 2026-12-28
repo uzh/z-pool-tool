@@ -4,6 +4,22 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
 
+### Fixed
+
+- Queue jobs without a delay were scheduled at the app start time
+- Queue and message histories show when a job was handled instead of its last run
+- Unverified accounts could not be verified from the password reset link
+- Custom field publication changelogs recorded the server start time
+- Unchecking a checkbox on the session close page was not saved
+- A canceled follow-up kept its closed main session visible
+- Duplicate assignment legend on the session close page
+
+### Changed
+
+- Package updates
+- Build the Docker images on UBI 9.9
+- Release with `make version-{patch|minor|major}` from main
+
 ## [0.14.0](https://github.com/uzh/z-pool-tool/tree/0.14.0) - 2026-11-23
 
 ### Added

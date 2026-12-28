@@ -1,5 +1,11 @@
 # Pool Tool
 
+## Start here
+
+[`pool/routes/routes.ml`](./pool/routes/routes.ml) maps every URL (public, contact,
+admin, root and API) to its handler in `pool/web/handler/`. The services the server
+and the worker start are registered in [`pool/run/run.ml`](./pool/run/run.ml).
+
 ## Development
 
 A guide to setup the project with devcontainers can be found
