@@ -123,3 +123,78 @@ let check_clear_drains_pools _ () =
   Alcotest.(check int "old pool drained" 0 (Caqti_lwt_unix.Pool.size pool));
   Alcotest.(check bool "new pool in use" true (pool != new_pool)) |> Lwt.return
 ;;
+
+(* caqti-driver-mariadb (3.1) turns autocommit off to start a transaction and
+   back on when committing, but not when rolling back: the connection went back
+   to the pool in a transaction that was never committed *)
+let check_rollback_restores_autocommit _ () =
+  let open Caqti_request.Infix in
+  let autocommit_request = "SELECT @@autocommit" |> Caqti_type.(unit ->! bool) in
+  let ignore_exit f =
+    Lwt.catch f (function
+      | Exit -> Lwt.return_unit
+      | exn -> Lwt.reraise exn)
+  in
+  Database.connection_ctx Data.database_label
+  @@ fun db_ctx ->
+  let%lwt () =
+    ignore_exit (fun () ->
+      Database.query db_ctx (fun connection ->
+        Database.with_transaction connection (fun () -> Lwt.fail Exit)))
+  in
+  let%lwt after_with_transaction = Database.find db_ctx autocommit_request () in
+  let%lwt () =
+    ignore_exit (fun () -> Database.transaction db_ctx (fun _ -> Lwt.fail Exit))
+  in
+  let%lwt after_transaction = Database.find db_ctx autocommit_request () in
+  Alcotest.(check bool "autocommit after with_transaction" true after_with_transaction);
+  Alcotest.(check bool "autocommit after transaction" true after_transaction)
+  |> Lwt.return
+;;
+
+(* Restarts the tenants with [status] stored for the test tenant. Storing the
+   status registers the tenant again, also when [f] fails. *)
+let with_restarted_tenant status f =
+  let label = Data.database_label in
+  Lwt.finalize
+    (fun () ->
+       let%lwt () = Pool.Tenant.update_status label status in
+       let%lwt () = Pool.Tenant.drop label in
+       let%lwt loaded = Pool.Tenant.setup () in
+       f label loaded)
+    (fun () -> Pool.Tenant.update_status label Status.Active)
+;;
+
+(* A tenant that was unreachable or had a failed migration at the last start
+   must be loaded again: otherwise neither a restart nor [migrate.tenant] ever
+   brings it back *)
+let check_restart_recovers_tenant _ () =
+  let status = Alcotest.testable Status.pp Status.equal in
+  let check stored =
+    let name = Format.asprintf "%s: %s" (Status.show stored) in
+    with_restarted_tenant stored (fun label loaded ->
+      Alcotest.(check (list Testable.label) (name "tenant is loaded") [ label ] loaded);
+      Alcotest.(
+        check (list Testable.label) (name "no jobs run on it") [] (Pool.Tenant.all ()));
+      let%lwt () = Pool_database.Tenant.start () in
+      Alcotest.(
+        check
+          (option status)
+          (name "startup check activates it")
+          (Some Status.Active)
+          (Pool.Tenant.find_status_by_label label));
+      Alcotest.(
+        check (list Testable.label) (name "jobs run again") [ label ] (Pool.Tenant.all ()))
+      |> Lwt.return)
+  in
+  Lwt_list.iter_s check Status.[ MigrationsConnectionIssue; MigrationsFailed ]
+;;
+
+(* Set by an admin: a restart must not bring these tenants back *)
+let check_restart_keeps_tenant_offline _ () =
+  let check stored =
+    with_restarted_tenant stored (fun _ loaded ->
+      Alcotest.(check (list Testable.label) (Status.show stored) [] loaded) |> Lwt.return)
+  in
+  Lwt_list.iter_s check Status.[ Disabled; Maintenance ]
+;;

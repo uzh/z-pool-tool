@@ -14,7 +14,7 @@ let handle_event ?user_uuid pool : event -> unit Lwt.t =
   function
   | Created m ->
     let%lwt () = Repo.insert pool m in
-    Entity_guard.Target.to_authorizable ~ctx:(Database.to_ctx pool) m
+    Entity_guard.Target.to_authorizable ~ctx:pool m
     ||> Pool_common.Utils.get_or_failwith
     ||> fun (_ : Guard.Target.t) -> ()
   | Updated (m, name) ->

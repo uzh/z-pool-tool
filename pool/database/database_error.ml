@@ -1,35 +1,17 @@
-type failure =
-  { label : Entity.Label.t
+(* veins raises these; see Veins.Error. *)
+
+type failure = Veins.Error.failure =
+  { label : Veins.Label.t
+  ; login : Veins.Login.t
+  ; role : string option
   ; error : Caqti_error.t
   }
 
-exception Failed of failure
+exception Failed = Veins.Error.Failed
 
-let () =
-  Printexc.register_printer
-  @@ function
-  | Failed { label; error } ->
-    Some (Format.asprintf "Database %s: %a" label Caqti_error.pp error)
-  | _ -> None
+let create label error =
+  Veins.Error.failure ~login:Veins.Login.owner (Entity.to_veins_label label) error
 ;;
 
-let create label error = { label; error }
-
-let cause : Caqti_error.t -> Caqti_error.cause option = function
-  | `Request_failed e -> Some (Caqti_error.cause (`Request_failed e))
-  | `Response_failed e -> Some (Caqti_error.cause (`Response_failed e))
-  | `Load_failed _
-  | `Load_rejected _
-  | `Connect_failed _
-  | `Connect_rejected _
-  | `Post_connect _
-  | `Encode_rejected _
-  | `Encode_failed _
-  | `Decode_rejected _
-  | `Response_rejected _ -> None
-;;
-
-let cause_of_exn = function
-  | Failed { error; _ } | Caqti_error.Exn error -> cause error
-  | _ -> None
-;;
+let cause = Veins.Error.cause
+let cause_of_exn = Veins.Error.cause_of_exn

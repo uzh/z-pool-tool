@@ -19,7 +19,7 @@ let insert_template ?(default = true) db_label t =
   let insert = if default then Repo.insert_default_if_not_exists else Repo.insert in
   let%lwt () = insert db_label t in
   t
-  |> Entity_guard.Target.to_authorizable ~ctx:(Database.to_ctx db_label)
+  |> Entity_guard.Target.to_authorizable ~ctx:db_label
   ||> Pool_common.Utils.get_or_failwith
   ||> fun (_ : Guard.Target.t) -> ()
 ;;

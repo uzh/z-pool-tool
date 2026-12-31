@@ -10,6 +10,15 @@ let suite =
           ; test_case "session time zone is UTC" `Slow check_session_time_zone_utc
           ; test_case "query error keeps pool" `Slow check_query_error_keeps_pool
           ; test_case "clear drains pools" `Slow check_clear_drains_pools
+          ; test_case
+              "rollback restores autocommit"
+              `Quick
+              check_rollback_restores_autocommit
+          ; test_case "restart recovers tenant" `Slow check_restart_recovers_tenant
+          ; test_case
+              "restart keeps tenant offline"
+              `Slow
+              check_restart_keeps_tenant_offline
           ] )
     ; ("api_key", Api_key_test.[ test_case "get current api_key" `Slow get_current ])
     ; ( "settings"
@@ -69,6 +78,10 @@ let suite =
               "find actor after failed lookup"
               `Slow
               find_actor_after_failed_lookup
+          ; test_case
+              "rolled back actor is not cached"
+              `Slow
+              rolled_back_actor_is_not_cached
           ; test_case
               "test adding of role assignments"
               `Slow

@@ -13,7 +13,7 @@ let find_authorizable_target db_ctx req =
   let open Utils.Lwt_result.Infix in
   HttpUtils.find_id Admin.Id.of_string Field.Admin req
   |> Guard.Uuid.target_of Admin.Id.value
-  |> Guard.Persistence.Target.find ~ctx:(Database.to_ctx db_ctx)
+  |> Guard.Persistence.Target.find ~ctx:db_ctx
   >|- CCFun.const (Pool_message.Error.NotFound Field.Target)
 ;;
 

@@ -99,7 +99,7 @@ val default_query : Query.t
 module Guard : sig
   module Target : sig
     val to_authorizable
-      :  ?ctx:(string * string) list
+      :  ?ctx:_ Database.ctx
       -> t
       -> (Guard.Target.t, Pool_message.Error.t) Lwt_result.t
 

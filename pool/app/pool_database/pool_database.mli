@@ -15,6 +15,9 @@ end
 
 module Tenant : sig
   val steps : unit -> Database.Migration.t list
+
+  (** Reads the migration status of every loaded tenant and stores it. *)
+  val start : unit -> unit Lwt.t
 end
 
 val lifecycle : Sihl.Container.lifecycle
