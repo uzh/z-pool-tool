@@ -119,3 +119,40 @@ let find_actor_after_failed_lookup _ () =
     (uuid after)
   |> Lwt.return
 ;;
+
+(* An actor read inside a transaction may be rolled back: it must not end up in
+   the shared cache. *)
+let rolled_back_actor_is_not_cached _ () =
+  let open Utils.Lwt_result.Infix in
+  let contact =
+    "lookup.rolled.back@gmail.com"
+    |> Contact_test.contact_info
+    |> Contact_test.create_contact true
+  in
+  let actor_uuid = contact |> Contact.id |> Guard.Uuid.actor_of Contact.Id.value in
+  let%lwt () =
+    Lwt.catch
+      (fun () ->
+         Test_utils.Data.transaction (fun db_ctx ->
+           let%lwt (_ : Guard.Actor.t) =
+             Contact.Guard.Actor.to_authorizable ~ctx:db_ctx contact ||> CCResult.get_exn
+           in
+           let%lwt inside = Guard.Persistence.Actor.find db_ctx actor_uuid in
+           Alcotest.(check bool)
+             "Actor is found inside the transaction"
+             true
+             (CCResult.is_ok inside);
+           Lwt.fail Exit))
+      (function
+        | Exit -> Lwt.return_unit
+        | exn -> Lwt.reraise exn)
+  in
+  Test_utils.Data.connection
+  @@ fun db_ctx ->
+  let%lwt after = Guard.Persistence.Actor.find db_ctx actor_uuid in
+  Alcotest.(check bool)
+    "Actor is unknown after the rollback"
+    true
+    (CCResult.is_error after)
+  |> Lwt.return
+;;

@@ -389,7 +389,7 @@ module Actor = struct
 
   (* Only successful lookups are cached: a cached [Error] would outlive the actor's
      creation (e.g. via [decorate]) until the cache is cleared or the process restarts. *)
-  let find db_ctx id =
+  let find_cached db_ctx id =
     let key = Database.label_of_ctx db_ctx, id in
     let cached =
       (* [with_cache] stores nothing when the compute function raises *)
@@ -414,6 +414,14 @@ module Actor = struct
         | Error _ -> ()
       in
       Lwt.return result
+  ;;
+
+  (* Inside a transaction the actor may be uncommitted: never serve it from, or
+     store it in, the shared cache. *)
+  let find (type txn) (db_ctx : txn Database.ctx) id =
+    match Database.txn_of_ctx db_ctx with
+    | Database.Yes -> find ~ctx:db_ctx id
+    | Database.No -> find_cached db_ctx id
   ;;
 
   let can_assign_roles database_label actor =

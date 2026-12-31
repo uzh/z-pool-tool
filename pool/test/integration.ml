@@ -74,6 +74,10 @@ let suite =
               `Slow
               find_actor_after_failed_lookup
           ; test_case
+              "rolled back actor is not cached"
+              `Slow
+              rolled_back_actor_is_not_cached
+          ; test_case
               "test adding of role assignments"
               `Slow
               Admin_role_assignment.assignable_roles
