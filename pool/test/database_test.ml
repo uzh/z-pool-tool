@@ -151,3 +151,50 @@ let check_rollback_restores_autocommit _ () =
   Alcotest.(check bool "autocommit after transaction" true after_transaction)
   |> Lwt.return
 ;;
+
+(* Restarts the tenants with [status] stored for the test tenant. Storing the
+   status registers the tenant again, also when [f] fails. *)
+let with_restarted_tenant status f =
+  let label = Data.database_label in
+  Lwt.finalize
+    (fun () ->
+       let%lwt () = Pool.Tenant.update_status label status in
+       let%lwt () = Pool.Tenant.drop label in
+       let%lwt loaded = Pool.Tenant.setup () in
+       f label loaded)
+    (fun () -> Pool.Tenant.update_status label Status.Active)
+;;
+
+(* A tenant that was unreachable or had a failed migration at the last start
+   must be loaded again: otherwise neither a restart nor [migrate.tenant] ever
+   brings it back *)
+let check_restart_recovers_tenant _ () =
+  let status = Alcotest.testable Status.pp Status.equal in
+  let check stored =
+    let name = Format.asprintf "%s: %s" (Status.show stored) in
+    with_restarted_tenant stored (fun label loaded ->
+      Alcotest.(check (list Testable.label) (name "tenant is loaded") [ label ] loaded);
+      Alcotest.(
+        check (list Testable.label) (name "no jobs run on it") [] (Pool.Tenant.all ()));
+      let%lwt () = Pool_database.Tenant.start () in
+      Alcotest.(
+        check
+          (option status)
+          (name "startup check activates it")
+          (Some Status.Active)
+          (Pool.Tenant.find_status_by_label label));
+      Alcotest.(
+        check (list Testable.label) (name "jobs run again") [ label ] (Pool.Tenant.all ()))
+      |> Lwt.return)
+  in
+  Lwt_list.iter_s check Status.[ MigrationsConnectionIssue; MigrationsFailed ]
+;;
+
+(* Set by an admin: a restart must not bring these tenants back *)
+let check_restart_keeps_tenant_offline _ () =
+  let check stored =
+    with_restarted_tenant stored (fun _ loaded ->
+      Alcotest.(check (list Testable.label) (Status.show stored) [] loaded) |> Lwt.return)
+  in
+  Lwt_list.iter_s check Status.[ Disabled; Maintenance ]
+;;

@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   statements on that pooled connection ran in a transaction that was never committed
   (invisible writes, held table locks). This affected the job queue too
 - Job queue transactions are rolled back when a statement fails, not only on exceptions
+- Tenants with a failed migration or an unreachable database during the migration were
+  skipped by every later start and `migrate.tenant` until their status was reset by hand
 
 ### Changed
 

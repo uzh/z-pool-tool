@@ -362,8 +362,21 @@ module Pool : sig
     val reset : Label.t -> unit Lwt.t
     val add : t -> Label.t
     val drop : Label.t -> unit Lwt.t
+
+    (** The statuses {!setup} loads: every one but those an admin sets to take
+        a tenant offline. Includes unreachable tenants and ones with failed
+        migrations, so that a restart or [migrate.tenant] can recover them. *)
+    val startup_status : Status.t list
+
+    (** Loads the tenants with a {!startup_status} and returns their labels. *)
     val setup : unit -> Label.t list Lwt.t
+
+    (** The loaded tenants with one of [status], by default the ones to work on
+        now: without those whose migrations failed or couldn't be checked.
+        Pass {!startup_status} to create schedules, which wait for their
+        tenant to be ready. *)
     val all : ?status:Status.t list -> unit -> Label.t list
+
     val find : Label.t -> (t, Pool_message.Error.t) result
     val find_status_by_label : Label.t -> Status.t option
 

@@ -301,7 +301,8 @@ let match_invitations interval database_label =
 let start_matcher () =
   let open Schedule in
   let interval = Ptime.Span.of_int_s (5 * 60) in
-  Database.Pool.Tenant.all ()
+  (* A schedule skips its runs until its tenant's database is ready *)
+  Database.Pool.Tenant.(all ~status:startup_status ())
   |> Lwt_list.iter_s (fun database_label ->
     let label = [%string "matcher [%{Database.Label.value database_label}]"] in
     Logs.debug ~src (fun m ->

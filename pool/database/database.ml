@@ -68,17 +68,23 @@ module Pool = struct
       label database
     ;;
 
+    let running_status = Status.[ Active; ConnectionIssue; MigrationsPending ]
+
+    let startup_status =
+      Status.[ MigrationsConnectionIssue; MigrationsFailed ] @ running_status
+    ;;
+
     let setup () =
       let start_tenant = tap (label %> log_start) %> add in
       let db_ctx = label_ctx root in
-      match%lwt Repo.find_all_by_status db_ctx with
+      match%lwt Repo.find_all_by_status ~status:startup_status db_ctx with
       | [] ->
         Logs.warn (fun m -> m "%s" Pool_message.Error.(NoTenantsRegistered |> show));
         Lwt.return []
       | tenants -> CCList.map start_tenant tenants |> Lwt.return
     ;;
 
-    let all ?(status = Status.[ Active; ConnectionIssue; MigrationsPending ]) () =
+    let all ?(status = running_status) () =
       find_by_status ~exclude:[ root ] status |> CCList.map Entity.label
     ;;
 

@@ -326,21 +326,26 @@ let start () =
     Logs.warn (fun m -> m ~tags "No jobs registered");
     Lwt.return_unit
   | jobs ->
-    let database_labels = Database.Pool.Tenant.all () in
+    (* Also the tenants that aren't ready yet: a schedule skips its runs until its
+       database is, so their jobs run once they are recovered. *)
+    let database_labels = Database.Pool.Tenant.(all ~status:startup_status ()) in
     let executes_on_root =
       CCList.exists (fun { AnyJob.execute_on_root; _ } -> execute_on_root) jobs
     in
-    let all_database_labels =
-      if executes_on_root
-      then Database.Pool.Root.label :: database_labels
-      else database_labels
+    let with_root labels =
+      if executes_on_root then Database.Pool.Root.label :: labels else labels
     in
+    let all_database_labels = with_root database_labels in
     Logs.info (fun m ->
       m
         ~tags
         "Start queue for databases: %s"
         ([%show: Database.Label.t list] all_database_labels));
-    let%lwt () = Lwt_list.iter_s (handle archive_and_reset) all_database_labels in
+    let%lwt () =
+      Database.Pool.Tenant.all ()
+      |> with_root
+      |> Lwt_list.iter_s (handle archive_and_reset)
+    in
     let jobs_per_database =
       let open CCList in
       fold_left
