@@ -8,6 +8,7 @@
   decompress.de
   decompress.gz
   lwt
+  lwt.unix
   ptime
   ptime.clock.os
   sihl)

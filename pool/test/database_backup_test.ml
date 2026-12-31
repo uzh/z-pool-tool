@@ -2,14 +2,7 @@ open Database_backup
 open CCFun
 
 let get_exn = Test_utils.get_or_failwith
-
-let temp_directory () =
-  let path = Filename.temp_file "pool-backup-test-" "" in
-  Sys.remove path;
-  Sys.mkdir path 0o700;
-  path
-;;
-
+let temp_directory () = Filename.temp_dir "pool-backup-test-" ""
 let touch path = CCIO.with_out path (flip output_string "")
 let readdir = Sys.readdir %> CCArray.to_list %> CCList.sort CCString.compare
 
@@ -25,6 +18,8 @@ let parse_sizes () =
     ; "-1M", None
     ; "16MB", None
     ; "M", None
+    ; "0x10", None
+    ; "9999999999G", None
     ; "", None
     ]
 ;;
@@ -36,13 +31,7 @@ let run_names () =
   let name = Run.name ~version:"0.13.11-abc/def" time in
   Alcotest.(check string "name" "20261019T090507_0.13.11-abc_def" name);
   Alcotest.(check bool "is run" true (Run.is_run name));
-  Alcotest.(check (option string) "version" (Some "0.13.11-abc_def") (Run.version name));
-  Alcotest.(
-    check
-      (option string)
-      "incomplete version"
-      (Some "0.13.11_incomplete")
-      (Run.version "20261019T090507_0.13.11_incomplete"));
+  Alcotest.(check bool "is incomplete run" true (Run.is_run (name ^ "_incomplete")));
   CCList.iter
     (fun name -> Alcotest.(check bool name false (Run.is_run name)))
     [ "logs"
@@ -60,18 +49,21 @@ let remove_all_only_removes_dumps () =
   let run = "20261019T090507_0.13.10" in
   let foreign = "20261019T100000_0.13.11" in
   CCList.iter (fun name -> Sys.mkdir (path name) 0o700) [ run; foreign; "other" ];
-  touch (path (Format.asprintf "%s/root.sql" run));
-  touch (path (Format.asprintf "%s/econ-test.sql.partial" run));
-  touch (path (Format.asprintf "%s/econ-uzh_20261019T090507.sql.gz" run));
-  touch (path (Format.asprintf "%s/root.sql" foreign));
+  touch (path (Format.asprintf "%s/root_20261019T090507.sql.gz" run));
+  touch (path (Format.asprintf "%s/econ-uzh_20261019T090507.sql.gz.partial" run));
+  touch (path (Format.asprintf "%s/root_20261019T100000.sql.gz" foreign));
   touch (path (Format.asprintf "%s/notes.txt" foreign));
-  touch (path "other/root.sql");
+  touch (path "other/root.sql.gz");
   Alcotest.(check int "removed runs" 1 (remove_all ~directory ()));
   Alcotest.(check (list string) "remaining" [ foreign; "other" ] (readdir directory));
   Alcotest.(
     check (list string) "foreign file kept" [ "notes.txt" ] (readdir (path foreign)));
   Alcotest.(
-    check (list string) "unrelated dir untouched" [ "root.sql" ] (readdir (path "other")))
+    check
+      (list string)
+      "unrelated dir untouched"
+      [ "root.sql.gz" ]
+      (readdir (path "other")))
 ;;
 
 (* Integration: scratch databases next to the test tenant *)
@@ -111,22 +103,6 @@ let exec_all database statements =
   |> Lwt.map (CCResult.map_err Caqti_error.show %> CCResult.get_or_failwith)
 ;;
 
-let rows database =
-  let open Caqti_request.Infix in
-  let request =
-    {sql|
-      SELECT CONCAT_WS('|', id, IFNULL(HEX(note), 'N'), IFNULL(HEX(data), 'N'),
-        IFNULL(created_at, 'N'), HEX(combined))
-      FROM backup_test
-      ORDER BY id
-    |sql}
-    |> Caqti_type.(unit ->* string) ~oneshot:true
-  in
-  Database.with_connection database (fun (module Connection : Caqti_lwt.CONNECTION) ->
-    Connection.collect_list request ())
-  |> Lwt.map (CCResult.map_err Caqti_error.show %> CCResult.get_or_failwith)
-;;
-
 let source_statements =
   [ {sql|
       CREATE TABLE backup_test (
@@ -158,11 +134,57 @@ let source_statements =
         ('wide 2', REPEAT(X'CD', 300000)),
         ('wider than an INSERT', REPEAT(X'EF', 1000000))
     |sql}
+    (* pages have to resume within the first column of a composite key *)
+  ; {sql|
+      CREATE TABLE backup_test_composite (
+        a BINARY(16) NOT NULL,
+        b VARCHAR(64) NOT NULL,
+        `odd ``name'` INT NULL,
+        PRIMARY KEY (a, b)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    |sql}
+  ; {sql|
+      INSERT INTO backup_test_composite
+      WITH RECURSIVE digits (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM digits WHERE n < 49)
+      SELECT UNHEX(MD5(a.n DIV 20)), CONCAT('it''s? \\ $1 \n', a.n, '-', b.n), b.n
+      FROM digits a CROSS JOIN digits b
+    |sql}
+  ; {sql|
+      CREATE TABLE backup_test_no_key (value INT NULL, flags BIT(4) NULL) ENGINE=InnoDB
+    |sql}
+  ; {sql| INSERT INTO backup_test_no_key VALUES (1, b'1010'), (1, b'1010'), (NULL, NULL) |sql}
+  ; {sql| CREATE TABLE backup_test_empty (id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB |sql}
   ]
 ;;
 
-(* Splits a dump into statements the way the mariadb client would for it:
-   values never contain raw newlines, so ";\n" only ends statements *)
+let tables =
+  [ "backup_test", 2507
+  ; "backup_test_composite", 2500
+  ; "backup_test_empty", 0
+  ; "backup_test_no_key", 3
+  ]
+;;
+
+(* Row count and checksum over all columns of a table *)
+let fingerprint database table =
+  let open Caqti_request.Infix in
+  let request sql row = (Caqti_type.unit ->! row) ~oneshot:true sql in
+  Database.with_connection database (fun (module Connection : Caqti_lwt.CONNECTION) ->
+    let open Lwt_result.Syntax in
+    let* count =
+      Connection.find
+        (request (Format.asprintf "SELECT COUNT(*) FROM %s" table) Caqti_type.int)
+        ()
+    in
+    let+ (_ : string), checksum =
+      Connection.find
+        (request (Format.asprintf "CHECKSUM TABLE %s" table) Caqti_type.(t2 string int64))
+        ()
+    in
+    count, checksum)
+  |> Lwt.map (CCResult.map_err Caqti_error.show %> CCResult.get_or_failwith)
+;;
+
 (* Unpacks with the system's gunzip, as an operator restoring a dump would *)
 let gunzip file =
   let input = Unix.open_process_args_in "gunzip" [| "gunzip"; "-c"; file |] in
@@ -173,6 +195,8 @@ let gunzip file =
     failwith (Format.asprintf "gunzip %s failed" file)
 ;;
 
+(* Splits a dump into statements the way the mariadb client would for it:
+   values never contain raw newlines, so ";\n" only ends statements *)
 let statements_of_dump file =
   gunzip file
   |> CCString.lines
@@ -185,6 +209,7 @@ let statements_of_dump file =
 
 let dump_restores_identical_data _ () =
   let max_allowed_packet = 256 * 1024 in
+  let directory = temp_directory () in
   let names = [ "pool_backup_source"; "pool_backup_target" ] in
   let source = scratch_database "pool_backup_source" in
   let target = scratch_database "pool_backup_target" in
@@ -197,9 +222,14 @@ let dump_restores_identical_data _ () =
     (fun () ->
        let%lwt () = exec_all source source_statements in
        let%lwt file =
-         dump ~max_allowed_packet ~directory:(temp_directory ()) source
-         |> Lwt.map CCResult.get_or_failwith
+         dump ~max_allowed_packet ~directory source |> Lwt.map CCResult.get_or_failwith
        in
+       Alcotest.(
+         check
+           (list string)
+           "only the dump"
+           [ Filename.basename file ]
+           (readdir directory));
        Alcotest.(check int "dump is private" 0o600 (Unix.stat file).Unix.st_perm);
        let statements = statements_of_dump file in
        statements
@@ -213,11 +243,13 @@ let dump_restores_identical_data _ () =
              (CCString.length statement <= max_allowed_packet
               || not (CCString.mem ~sub:"),(" statement))));
        let%lwt () = exec_all target statements in
-       let%lwt expected = rows source in
-       let%lwt restored = rows target in
-       Alcotest.(check int "all rows" 2507 (CCList.length restored));
-       Alcotest.(check (list string) "restored rows" expected restored);
-       Lwt.return_unit)
+       Lwt_list.iter_s
+         (fun (table, rows) ->
+            let%lwt expected = fingerprint source table in
+            let%lwt restored = fingerprint target table in
+            Alcotest.(check int table rows (fst restored));
+            Alcotest.(check (pair int int64) table expected restored) |> Lwt.return)
+         tables)
     (fun () -> exec_all (test_tenant ()) drop)
 ;;
 
@@ -228,15 +260,10 @@ let create_dumps_all_registered_databases _ () =
     create ~directory ~version:"1.2.3" databases
   in
   Alcotest.(check (list (pair string string)) "no failures" [] failed);
-  Alcotest.(
-    check
-      (option string)
-      "run version"
-      (Some "1.2.3")
-      (Run.version (Filename.basename run_directory)));
-  let timestamp =
-    Filename.basename run_directory |> CCString.Split.left_exn ~by:"_" |> fst
+  let timestamp, version =
+    Filename.basename run_directory |> CCString.Split.left_exn ~by:"_"
   in
+  Alcotest.(check string "run version" "1.2.3" version);
   let file label = Format.asprintf "%s_%s.sql.gz" label timestamp in
   Alcotest.(
     check
@@ -268,5 +295,47 @@ let create_marks_failed_run_incomplete _ () =
   Alcotest.(
     check bool "incomplete" true (CCString.suffix ~suf:"_incomplete" run_directory));
   Alcotest.(check (list string) "no partial dumps left" [] (readdir run_directory));
+  Lwt.return_unit
+;;
+
+(* A killed process can't rename anything: an unfinished run must be
+   recognisable from the start *)
+let create_is_incomplete_until_finished _ () =
+  let directory = temp_directory () in
+  let%lwt databases = Database.Pool.registered () in
+  let backup = create ~directory ~version:"1.2.3" databases in
+  Alcotest.(check bool "still running" true (Lwt.is_sleeping backup));
+  Alcotest.(
+    check
+      (list bool)
+      "marked as incomplete"
+      [ true ]
+      (readdir directory |> CCList.map (CCString.suffix ~suf:"_incomplete")));
+  let%lwt { directory = run_directory; failed } = backup in
+  Alcotest.(check (list (pair string string)) "no failures" [] failed);
+  Alcotest.(
+    check
+      (list string)
+      "renamed when finished"
+      [ Filename.basename run_directory ]
+      (readdir directory));
+  Alcotest.(
+    check bool "complete" false (CCString.suffix ~suf:"_incomplete" run_directory));
+  Lwt.return_unit
+;;
+
+let create_keeps_existing_run _ () =
+  let directory = temp_directory () in
+  let time = Ptime_clock.now () in
+  let create () = create ~time ~directory ~version:"1.2.3" [] in
+  let%lwt (_ : outcome) = create () in
+  let%lwt raised =
+    Lwt.catch
+      (fun () -> create () |> Lwt.map (fun (_ : outcome) -> false))
+      (function
+        | Failure _ -> Lwt.return_true
+        | exn -> Lwt.reraise exn)
+  in
+  Alcotest.(check bool "second run with the same name fails" true raised);
   Lwt.return_unit
 ;;

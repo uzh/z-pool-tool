@@ -28,31 +28,23 @@ Example: %s
       max_allowed_packet_flag
       name
   in
-  let run ?max_allowed_packet label =
-    let open Database_backup in
+  let select databases label =
+    let database_label = Database.label %> Database.Label.value in
+    match CCList.find_opt (database_label %> CCString.equal label) databases with
+    | Some database -> [ database ]
+    | None ->
+      failwith
+        (Format.asprintf
+           "The database %s is not registered (%s)."
+           label
+           (databases |> CCList.map database_label |> CCString.concat ", "))
+  in
+  let run max_allowed_packet label =
     let%lwt () = Database.Pool.Root.setup () in
     let%lwt registered = Database.Pool.registered () in
-    let databases =
-      match label with
-      | None -> registered
-      | Some label ->
-        (match
-           CCList.filter
-             (Database.label %> Database.Label.value %> CCString.equal label)
-             registered
-         with
-         | [] ->
-           failwith
-             (Format.asprintf
-                "The database %s is not registered (%s)."
-                label
-                (registered
-                 |> CCList.map (Database.label %> Database.Label.value)
-                 |> CCString.concat ", "))
-         | databases -> databases)
-    in
-    let%lwt { directory; failed } =
-      create ?max_allowed_packet ~version:Version.to_string databases
+    let databases = CCOption.map_or ~default:registered (select registered) label in
+    let%lwt { Database_backup.directory; failed } =
+      Database_backup.create ?max_allowed_packet ~version:Version.to_string databases
     in
     match failed with
     | [] ->
@@ -64,23 +56,15 @@ Example: %s
         prerr_endline (Format.asprintf "Backup of '%s' failed: %s" label err));
       exit 1
   in
-  let max_allowed_packet flag =
-    CCString.chop_prefix ~pre:max_allowed_packet_flag flag
-    |> CCOption.map (fun size ->
-      match Database_backup.parse_size size with
-      | Some size -> size
-      | None -> Command_utils.failwith_missmatch help)
+  let parse_size =
+    CCString.chop_prefix ~pre:max_allowed_packet_flag
+    %> CCOption.flat_map Database_backup.parse_size
   in
-  Sihl.Command.make ~name ~description ~help (function
-    | [] -> run None
-    | [ argument ] ->
-      (match max_allowed_packet argument with
-       | Some max_allowed_packet -> run ~max_allowed_packet None
-       | None -> run (Some argument))
-    | [ flag; label ] ->
-      (match max_allowed_packet flag with
-       | Some max_allowed_packet -> run ~max_allowed_packet (Some label)
-       | None -> Command_utils.failwith_missmatch help)
+  Sihl.Command.make ~name ~description ~help (fun arguments ->
+    let flags, labels = CCList.partition (CCString.prefix ~pre:"-") arguments in
+    match CCList.map parse_size flags, labels with
+    | [], ([] | [ _ ]) -> run None (CCList.head_opt labels)
+    | [ (Some _ as size) ], ([] | [ _ ]) -> run size (CCList.head_opt labels)
     | _ -> Command_utils.failwith_missmatch help)
 ;;
 

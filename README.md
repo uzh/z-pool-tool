@@ -112,10 +112,11 @@ run.exe db.backup.cleanup                            # remove all dumps
 ```
 
 Dumps are gzipped and written to `DATABASE_BACKUP_DIR/<timestamp>_<version>/<label>_<timestamp>.sql.gz`
-(default `<ROOT_PATH>/backups`, timestamps in UTC); failed runs are renamed to `..._incomplete`. In a
-container, use a mounted volume. Restore with `gunzip -c <file>.sql.gz | mariadb <database>`; the
-server's `max_allowed_packet` must be at least as large as the one used for the dump (rows exceeding
-it are logged as a warning).
+(default `<ROOT_PATH>/backups`, timestamps in UTC). The directory is named `..._incomplete` until all
+dumps succeeded. In a container, use a mounted volume. Restore with
+`gunzip -c <file>.sql.gz | mariadb <database>`; the server's `max_allowed_packet` must be at least as
+large as the one used for the dump (rows exceeding it are logged as a warning). Binary data is dumped as
+hex: the dump fails if a row's SQL is longer than the `max_allowed_packet` of the dumped server.
 
 ### Environment files
 

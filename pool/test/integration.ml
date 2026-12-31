@@ -22,6 +22,11 @@ let suite =
               "create marks failed run incomplete"
               `Slow
               create_marks_failed_run_incomplete
+          ; test_case
+              "create is incomplete until finished"
+              `Slow
+              create_is_incomplete_until_finished
+          ; test_case "create keeps an existing run" `Slow create_keeps_existing_run
           ] )
     ; ("api_key", Api_key_test.[ test_case "get current api_key" `Slow get_current ])
     ; ( "settings"
