@@ -23,7 +23,7 @@ depends: [
   "guardian" {>= "0.5.0"}
   "logs" {>= "0.7.0"}
   "lwt" {>= "5.7.0"}
-  "veins" {>= "0.3.1"}
+  "veins" {>= "0.4.0"}
   "mariadb" {>= "2.0.0" & < "3.0.0"}
   "ocaml" {>= "4.14.0"}
   "ocaml-lsp-server" {with-dev-setup}
@@ -71,6 +71,6 @@ pin-depends: [
     # pin custom libraries
     # TODO: pin guardian to its release tag once feature/veins-backend is released
     ["guardian.0.5.0" "git+https://github.com/uzh/guardian.git#feature/veins-backend"]
-    ["veins.0.3.1" "git+https://github.com/uzh/veins.git#0.3.1"]
+    ["veins.0.4.0" "git+https://github.com/uzh/veins.git#0.4.0"]
     ["canary.0.0.4" "git+https://github.com/uzh/canary.git#0.0.4"]
 ]
