@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## [Unreleased](https://github.com/uzh/z-pool-tool/tree/HEAD)
 
+### Added
+
+- `db.backup` dumps the root database and every tenant database registered in it (one consistent,
+  gzipped SQL dump per database, written over a database connection) into `DATABASE_BACKUP_DIR`
+  (default `<ROOT_PATH>/backups`); `db.backup <database_label>` dumps a single database,
+  `--max-allowed-packet=<size>` sets the maximum INSERT length, `db.backup.cleanup` removes all dumps
+  again
+
 ## [0.14.1](https://github.com/uzh/z-pool-tool/tree/0.14.1) - 2026-12-28
 
 ### Fixed
