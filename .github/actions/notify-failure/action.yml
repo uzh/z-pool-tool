@@ -12,7 +12,7 @@ runs:
     - shell: bash
       run: |
         # Restore directory permissions to avoid conflicts
-        sudo chown -R 1001:123 .
+        $(command -v sudo) chown -R 1001:123 .
 
         # Prepare and send notification
         cat << EOF > message.json
