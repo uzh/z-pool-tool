@@ -139,3 +139,5 @@ let update_matches_filter
   =
   handle_update ?current_user pool context
 ;;
+
+let expire_time_windows = Assignment.expire_time_windows
