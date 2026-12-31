@@ -175,7 +175,13 @@ jobs:
         uses: actions/checkout@v7
 
       - name: install yarn packages
-        run: npx --yes corepack@0.36.0 yarn install --immutable
+        run: |
+          for attempt in 1 2 3; do
+            npx --yes corepack@0.36.0 yarn install --immutable && exit 0
+            echo "yarn install failed (attempt $attempt of 3)"
+            sleep 10
+          done
+          exit 1
 
       - name: build yarn package
         run: npx --yes corepack@0.36.0 yarn build
